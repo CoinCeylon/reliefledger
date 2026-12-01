@@ -1,0 +1,6 @@
+{
+  "name": "DisasterFund",
+  "description": "Disaster-relief transparency and beneficiary privacy platform — Organisation Dashboard MVP for Hope Relief Foundation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,144 @@
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import type { DistributionRecord } from '../types/disasterFund';
+
+export function mapDbDistributionToModel(row: any): DistributionRecord {
+  const createdDate = row.distribution_date || (row.created_at
+    ? new Intl.DateTimeFormat('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      }).format(new Date(row.created_at))
+    : 'Recent');
+
+  return {
+    id: row.id,
+    campaignId: row.campaign_id,
+    campaignName: row.campaigns?.name || 'Relief Campaign',
+    description: row.description || '',
+    quantity: Number(row.quantity) || 0,
+    distributionDate: createdDate,
+    evidenceReference: row.evidence_reference || null,
+    createdAt: createdDate,
+  };
+}
+
+export async function fetchDistributions(campaignId?: string): Promise<{ data: DistributionRecord[]; error: string | null }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { data: [], error: null };
+  }
+
+  try {
+    let query = supabase
+      .from('distributions')
+      .select('*, campaigns(name)')
+      .order('created_at', { ascending: false });
+
+    if (campaignId) {
+      query = query.eq('campaign_id', campaignId);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      return { data: [], error: error.message };
+    }
+
+    return {
+      data: (data || []).map(mapDbDistributionToModel),
+      error: null,
+    };
+  } catch (err) {
+    return { data: [], error: (err as Error).message };
+  }
+}
+
+export async function recordDistribution(input: {
+  campaignId: string;
+  description: string;
+  quantity: number;
+  distributionDate?: string;
+  evidenceReference?: string;
+  newDistributionProgress?: number;
+}): Promise<{ data: DistributionRecord | null; error: string | null }> {
+  const fallback: DistributionRecord = {
+    id: `dist-${Date.now()}`,
+    campaignId: input.campaignId,
+    campaignName: 'Relief Campaign',
+    description: input.description,
+    quantity: input.quantity,
+    distributionDate: input.distributionDate || 'Today',
+    evidenceReference: input.evidenceReference || null,
+    createdAt: 'Just now',
+  };
+
+  if (!isSupabaseConfigured || !supabase) {
+    return { data: fallback, error: null };
+  }
+
+  // PostgreSQL campaigns table requires valid UUID foreign keys.
+  // If campaignId is a demo or local session identifier, persist in session store.
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.campaignId);
+  if (!isUuid) {
+    return { data: fallback, error: null };
+  }
+
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData?.session) {
+      return { data: fallback, error: null };
+    }
+
+    // Try atomic transaction stored procedure first
+    const { data: rpcData, error: rpcError } = await supabase.rpc('record_distribution_transaction', {
+      p_campaign_id: input.campaignId,
+      p_description: input.description,
+      p_quantity: input.quantity,
+      p_distribution_date: input.distributionDate || new Date().toISOString().split('T')[0],
+      p_evidence_reference: input.evidenceReference || null,
+      p_new_progress: input.newDistributionProgress !== undefined ? input.newDistributionProgress : null,
+    });
+
+    if (!rpcError && rpcData) {
+      return { data: mapDbDistributionToModel(rpcData), error: null };
+    }
+
+    // Direct insert fallback
+    const { data: dist, error: distError } = await supabase
+      .from('distributions')
+      .insert({
+        campaign_id: input.campaignId,
+        description: input.description,
+        quantity: input.quantity,
+        distribution_date: input.distributionDate || new Date().toISOString().split('T')[0],
+        evidence_reference: input.evidenceReference || null,
+      })
+      .select('*, campaigns(name)')
+      .single();
+
+    if (distError) {
+      return { data: null, error: distError.message };
+    }
+
+    // Update campaign distribution_progress if provided
+    if (input.newDistributionProgress !== undefined) {
+      await supabase
+        .from('campaigns')
+        .update({
+          distribution_progress: Math.min(100, Math.max(0, input.newDistributionProgress)),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', input.campaignId);
+    }
+
+    // Log activity
+    await supabase.from('activity_logs').insert({
+      campaign_id: input.campaignId,
+      activity_type: 'distribution',
+      description: `Aid distribution recorded: ${input.quantity} units dispatched.`,
+      reference_id: dist.id,
+    });
+
+    return { data: mapDbDistributionToModel(dist), error: null };
+  } catch (err) {
+    return { data: null, error: (err as Error).message };
+  }
+}

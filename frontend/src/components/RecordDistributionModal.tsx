@@ -1,0 +1,302 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { X, PackageCheck } from 'lucide-react';
+import type { Campaign } from '../types/disasterFund';
+import { calculateDistributionProgress } from '../utils/formatters';
+
+interface RecordDistributionModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  campaigns: Campaign[];
+  defaultCampaignId?: string;
+  onRecordDistribution: (payload: {
+    campaignId: string;
+    description: string;
+    quantity: number;
+    distributionDate?: string;
+    evidenceReference?: string;
+    newDistributionProgress?: number;
+  }) => Promise<void>;
+}
+
+export function RecordDistributionModal({
+  isOpen,
+  onClose,
+  campaigns,
+  defaultCampaignId,
+  onRecordDistribution,
+}: RecordDistributionModalProps) {
+  const [campaignId, setCampaignId] = useState(defaultCampaignId || campaigns[0]?.id || '');
+  const [description, setDescription] = useState('');
+  const [quantity, setQuantity] = useState('');
+  const [distributionDate, setDistributionDate] = useState('');
+  const [newProgress, setNewProgress] = useState(String(campaigns[0]?.distributionProgress || 0));
+  const [hasManualProgress, setHasManualProgress] = useState(false);
+  const [evidenceRef, setEvidenceRef] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const descRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const preferred =
+      (defaultCampaignId && campaigns.find((c) => c.id === defaultCampaignId)) ||
+      campaigns[0];
+
+    const resolvedId = preferred?.id || '';
+    setCampaignId(resolvedId);
+    setNewProgress(String(preferred?.distributionProgress ?? 0));
+    setHasManualProgress(false);
+    setDescription('');
+    setQuantity('');
+    const todayIso = new Date().toISOString().split('T')[0];
+    setDistributionDate(todayIso);
+    setEvidenceRef(`DIST-BATCH-${Math.floor(Math.random() * 90000 + 10000)}`);
+    setErrorMessage(null);
+    setLoading(false);
+
+    const timer = setTimeout(() => descRef.current?.focus(), 50);
+    return () => clearTimeout(timer);
+  }, [isOpen, campaigns, defaultCampaignId]);
+
+  // Update progress input when selected campaign changes
+  const handleCampaignChange = (newId: string) => {
+    setCampaignId(newId);
+    const selected = campaigns.find((c) => c.id === newId);
+    if (selected) {
+      const qtyNum = Number(quantity.replace(/,/g, '').trim());
+      if (!hasManualProgress && Number.isFinite(qtyNum) && qtyNum > 0) {
+        setNewProgress(String(calculateDistributionProgress(selected.distributionProgress, qtyNum)));
+      } else {
+        setNewProgress(String(selected.distributionProgress || 0));
+      }
+    }
+  };
+
+  const handleQuantityChange = (val: string) => {
+    setQuantity(val);
+    if (!hasManualProgress) {
+      const selected = campaigns.find((c) => c.id === (campaignId || campaigns[0]?.id));
+      const baseProgress = selected?.distributionProgress ?? 0;
+      const qtyNum = Number(val.replace(/,/g, '').trim());
+      if (Number.isFinite(qtyNum) && qtyNum > 0) {
+        setNewProgress(String(calculateDistributionProgress(baseProgress, qtyNum)));
+      } else {
+        setNewProgress(String(baseProgress));
+      }
+    }
+  };
+
+  if (!isOpen) return null;
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+
+    const effectiveCampaignId = campaignId || campaigns[0]?.id;
+    const numQty = Number(quantity.replace(/,/g, '').trim());
+    const numProg = newProgress.trim() !== '' ? Number(newProgress) : undefined;
+
+    if (!effectiveCampaignId) {
+      setErrorMessage('Please select a relief campaign.');
+      return;
+    }
+    if (!description.trim()) {
+      setErrorMessage('Please describe the aid distribution batch.');
+      return;
+    }
+    if (!Number.isFinite(numQty) || numQty <= 0) {
+      setErrorMessage('Distribution quantity must be a positive number.');
+      return;
+    }
+    if (numProg !== undefined && (!Number.isFinite(numProg) || numProg < 0 || numProg > 100)) {
+      setErrorMessage('Distribution progress must be a percentage between 0 and 100.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await onRecordDistribution({
+        campaignId: effectiveCampaignId,
+        description: description.trim(),
+        quantity: Math.round(numQty),
+        distributionDate: distributionDate || undefined,
+        evidenceReference: evidenceRef.trim() || undefined,
+        newDistributionProgress: numProg !== undefined ? Math.round(numProg) : undefined,
+      });
+      setLoading(false);
+      onClose();
+    } catch (err) {
+      setLoading(false);
+      setErrorMessage((err as Error).message || 'Failed to record distribution.');
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="record-distribution-title"
+    >
+      <div
+        className="fixed inset-0 bg-slate-950/35 backdrop-blur-[2px] transition-opacity"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+
+      <div className="relative z-10 w-full max-w-lg rounded-2xl border border-slate-200/90 bg-white shadow-[0_24px_64px_rgba(15,23,42,0.18)]">
+        <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50 text-teal-800 ring-1 ring-teal-900/10">
+              <PackageCheck className="h-5 w-5" aria-hidden={true} />
+            </div>
+            <div>
+              <h2 id="record-distribution-title" className="font-display text-lg font-bold text-slate-950">
+                Record Aid Distribution
+              </h2>
+              <p className="text-xs text-slate-500">
+                Log physical relief packages delivered to field relief hubs
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close dialog"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          >
+            <X className="h-5 w-5" aria-hidden={true} />
+          </button>
+        </div>
+
+        {errorMessage && (
+          <div className="mx-6 mt-4 rounded-lg bg-red-50 p-3 text-xs font-medium text-red-700 border border-red-200">
+            {errorMessage}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="px-6 py-4 space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Relief Campaign <span className="text-red-500">*</span>
+            </label>
+            <select
+              value={campaignId || campaigns[0]?.id || ''}
+              onChange={(e) => handleCampaignChange(e.target.value)}
+              className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+            >
+              {campaigns.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} (Current: {c.distributionProgress}% delivered)
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Distribution Scope / Items <span className="text-red-500">*</span>
+            </label>
+            <input
+              ref={descRef}
+              type="text"
+              required
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="e.g. 50 dry-ration packs & infant nutrition parcels"
+              className="mt-1 block w-full rounded-md border border-slate-300 py-2 px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-700">
+                Quantity Dispatched <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="number"
+                min={1}
+                step="any"
+                required
+                value={quantity}
+                onChange={(e) => handleQuantityChange(e.target.value)}
+                placeholder="50"
+                className="mt-1 block w-full rounded-md border border-slate-300 py-2 px-3 font-mono text-sm text-slate-900 tabular-nums focus:border-emerald-700 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700">Distribution Date</label>
+              <input
+                type="date"
+                required
+                value={distributionDate}
+                onChange={(e) => setDistributionDate(e.target.value)}
+                className="mt-1 block w-full rounded-md border border-slate-300 py-2 px-3 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-700">
+                Updated Distribution Progress (%)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={newProgress}
+                onChange={(e) => {
+                  setHasManualProgress(true);
+                  setNewProgress(e.target.value);
+                }}
+                placeholder="75"
+                className="mt-1 block w-full rounded-md border border-slate-300 py-2 px-3 font-mono text-sm text-slate-900 tabular-nums focus:border-emerald-700 focus:outline-none"
+              />
+              <span className="text-[11px] text-slate-500 mt-0.5 block">
+                Auto-calculated (+1% per 5 units, editable)
+              </span>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700">
+                Evidence Batch Reference
+              </label>
+              <input
+                type="text"
+                value={evidenceRef}
+                onChange={(e) => setEvidenceRef(e.target.value)}
+                placeholder="DIST-BATCH-..."
+                className="mt-1 block w-full rounded-md border border-slate-300 py-2 px-3 font-mono text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <p className="rounded-xl bg-[#F6F7F9] p-3 text-xs text-slate-600 leading-relaxed ring-1 ring-inset ring-slate-900/[0.05]">
+            Privacy reminder: Log quantity, batch receipts, and relief hubs only. Beneficiary personal information is never recorded or stored in this table.
+          </p>
+
+          <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={loading}
+              className="rounded-lg bg-[#0B3B2E] px-4 py-2 text-sm font-semibold text-white hover:bg-[#082C22] disabled:opacity-50 transition-colors"
+            >
+              {loading ? 'Recording...' : 'Record Distribution'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
