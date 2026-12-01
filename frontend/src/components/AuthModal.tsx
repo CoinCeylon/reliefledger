@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Lock, Mail, Building, User, X, AlertCircle, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { Lock, Mail, Building, User, X, AlertCircle, CheckCircle2, ShieldCheck, Globe } from 'lucide-react';
 import { signInUser, signUpUser, UserSession } from '../services/authService';
+import { navigateTo } from '../utils/router';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -22,7 +23,7 @@ export function AuthModal({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  const [orgName, setOrgName] = useState('Hope Relief Foundation');
+  const [orgName, setOrgName] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
@@ -282,6 +283,14 @@ export function AuthModal({
           </p>
         </div>
         {authCard}
+        <button
+          type="button"
+          onClick={() => navigateTo('/portal')}
+          className="mt-5 inline-flex min-h-[48px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-[#0B1F3A] hover:border-[#0B1F3A] hover:bg-slate-50 transition-colors"
+        >
+          <Globe className="h-4 w-4 text-[#0B3B2E]" aria-hidden={true} />
+          <span>View Public Transparency Portal</span>
+        </button>
       </div>
     );
   }

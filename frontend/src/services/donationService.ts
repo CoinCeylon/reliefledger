@@ -1,17 +1,9 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { DonationRecord } from '../types/disasterFund';
-import { formatLKR } from '../utils/formatters';
+import { formatDateTimeDisplay, formatLKR } from '../utils/formatters';
 
 export function mapDbDonationToModel(row: any): DonationRecord {
-  const createdDate = row.created_at
-    ? new Intl.DateTimeFormat('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      }).format(new Date(row.created_at))
-    : 'Recent';
+  const createdDate = formatDateTimeDisplay(row.created_at);
 
   return {
     id: row.id,
@@ -25,8 +17,14 @@ export function mapDbDonationToModel(row: any): DonationRecord {
   };
 }
 
-export async function fetchDonations(campaignId?: string): Promise<{ data: DonationRecord[]; error: string | null }> {
+export async function fetchDonations(
+  campaignFilter?: string | string[],
+): Promise<{ data: DonationRecord[]; error: string | null }> {
   if (!isSupabaseConfigured || !supabase) {
+    return { data: [], error: null };
+  }
+
+  if (Array.isArray(campaignFilter) && campaignFilter.length === 0) {
     return { data: [], error: null };
   }
 
@@ -36,8 +34,10 @@ export async function fetchDonations(campaignId?: string): Promise<{ data: Donat
       .select('*, campaigns(name)')
       .order('created_at', { ascending: false });
 
-    if (campaignId) {
-      query = query.eq('campaign_id', campaignId);
+    if (Array.isArray(campaignFilter)) {
+      query = query.in('campaign_id', campaignFilter);
+    } else if (campaignFilter) {
+      query = query.eq('campaign_id', campaignFilter);
     }
 
     const { data, error } = await query;

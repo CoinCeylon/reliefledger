@@ -1,12 +1,15 @@
 import { useEffect } from 'react';
-import { Calendar, MapPin, ShieldCheck, X } from 'lucide-react';
+import { Calendar, Globe, MapPin, PackageCheck, ShieldCheck, X } from 'lucide-react';
 import type { Campaign } from '../types/disasterFund';
 import {
   calculateCampaignRemaining,
   calculateFundingProgress,
   clampPercentage,
   formatLKR,
+  getCampaignStatusBadgeClass,
 } from '../utils/formatters';
+import { navigateTo } from '../utils/router';
+import { CampaignImage } from './portal/CampaignImage';
 
 interface CampaignDetailsModalProps {
   campaign: Campaign | null;
@@ -56,17 +59,35 @@ export function CampaignDetailsModal({
       />
 
       <div className="relative z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white shadow-[0_24px_64px_rgba(15,23,42,0.18)]">
+        {/* Cover Image Banner */}
+        <div className="relative h-44 w-full bg-slate-100">
+          <CampaignImage
+            src={campaign.imageUrl}
+            campaignName={campaign.name}
+            alt={`${campaign.name} cover image`}
+            className="h-full w-full"
+          />
+          <span
+            className={`absolute top-4 left-4 rounded-md px-2.5 py-1 text-xs font-semibold shadow-xs ${getCampaignStatusBadgeClass(campaign.status)}`}
+          >
+            {campaign.status}
+          </span>
+        </div>
+
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-5">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-              <span className="font-semibold text-emerald-700">{campaign.status}</span>
+              <span className="font-semibold text-slate-800">
+                {campaign.isPublished ? 'Published on Portal' : 'Private Draft'}
+              </span>
               <span aria-hidden="true">·</span>
               <span>{campaign.organizationId ? 'PostgreSQL verified record' : 'Demo campaign record'}</span>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1">
                 <Calendar className="h-3.5 w-3.5" aria-hidden={true} />
-                Opened {campaign.createdAt}
+                {campaign.startDate ? `Started ${campaign.startDate}` : `Opened ${campaign.createdAt}`}
+                {campaign.endDate ? ` · Ends ${campaign.endDate}` : ''}
               </span>
             </div>
             <h2
@@ -162,11 +183,19 @@ export function CampaignDetailsModal({
 
             <div>
               <div className="flex items-center justify-between text-sm mb-1.5">
-                <span className="font-medium text-slate-800">
-                  Distribution progress{' '}
-                  <span className="text-xs font-normal text-slate-400">
-                    (Reported physical aid dispatched)
+                <span className="font-medium text-slate-800 flex flex-wrap items-center gap-2">
+                  <span>
+                    Distribution progress{' '}
+                    <span className="text-xs font-normal text-slate-400">
+                      (Reported physical aid dispatched)
+                    </span>
                   </span>
+                  {campaign.reportedUnitsDistributed !== undefined && (
+                    <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
+                      <PackageCheck className="h-3 w-3 text-[#0B3B2E]" aria-hidden={true} />
+                      {campaign.reportedUnitsDistributed.toLocaleString()} units
+                    </span>
+                  )}
                 </span>
                 <span className="font-mono font-semibold text-slate-700 tabular-nums">
                   {campaign.distributionProgress}%
@@ -203,7 +232,10 @@ export function CampaignDetailsModal({
                 </p>
                 <p>
                   <strong className="font-medium text-slate-800">Cardano public reference:</strong>{' '}
-                  {campaign.cardanoReferenceId ?? 'Not yet anchored — local frontend demo record only.'}
+                  {campaign.cardanoReferenceId ??
+                    (campaign.organizationId
+                      ? 'Not yet anchored on Cardano — off-chain PostgreSQL record active.'
+                      : 'Not yet anchored — local frontend demo record only.')}
                 </p>
                 <p>
                   <strong className="font-medium text-slate-800">Midnight beneficiary privacy:</strong>{' '}
@@ -215,7 +247,22 @@ export function CampaignDetailsModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end border-t border-slate-100 px-6 py-4">
+        <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-6 py-4">
+          <div>
+            {campaign.isPublished && campaign.organizationId && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  navigateTo(`/portal/campaigns/${campaign.id}`);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0B1F3A] hover:bg-slate-50 transition-colors"
+              >
+                <Globe className="h-3.5 w-3.5 text-[#0B3B2E]" aria-hidden={true} />
+                <span>View on Public Portal</span>
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}

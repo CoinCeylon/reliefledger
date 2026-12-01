@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { CampaignDetailsModal } from './components/CampaignDetailsModal';
 import { CreateCampaignModal } from './components/CreateCampaignModal';
+import { DeleteCampaignModal } from './components/DeleteCampaignModal';
+import { EditCampaignImageModal } from './components/EditCampaignImageModal';
 import { ModulePlaceholder } from './components/ModulePlaceholder';
 import { SIDEBAR_NAV_ITEMS, Sidebar } from './components/Sidebar';
 import { Topbar } from './components/Topbar';
@@ -21,6 +23,12 @@ import { CampaignsPage } from './pages/CampaignsPage';
 import { DonationsPage } from './pages/DonationsPage';
 import { ExpensesPage } from './pages/ExpensesPage';
 import { DistributionsPage } from './pages/DistributionsPage';
+import { PortalNavbar } from './components/portal/PortalNavbar';
+import { PortalFooter } from './components/portal/PortalFooter';
+import { PortalHomePage } from './pages/portal/PortalHomePage';
+import { PortalCampaignsPage } from './pages/portal/PortalCampaignsPage';
+import { PortalCampaignDetailPage } from './pages/portal/PortalCampaignDetailPage';
+import { parseRoute, type AppRoute } from './utils/router';
 import type {
   ActivityRecord,
   Campaign,
@@ -40,6 +48,7 @@ import {
 } from './utils/formatters';
 import {
   createCampaign,
+  deleteCampaign,
   fetchCampaigns,
   seedDemoCampaignsInDb,
   updateCampaign,
@@ -105,6 +114,9 @@ function loadDemoSandboxData(): DemoSandboxSnapshot {
 }
 
 export default function App() {
+  const [route, setRoute] = useState<AppRoute>(() =>
+    typeof window !== 'undefined' ? parseRoute(window.location.pathname) : { view: 'portal-home' },
+  );
   const [activeSection, setActiveSection] = useState<NavSectionId>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -133,20 +145,42 @@ export default function App() {
   const [isRecordDistributionOpen, setIsRecordDistributionOpen] = useState(false);
   const [quickCampaignId, setQuickCampaignId] = useState<string | undefined>(undefined);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
+  const [campaignToDelete, setCampaignToDelete] = useState<Campaign | null>(null);
+  const [campaignToEditImage, setCampaignToEditImage] = useState<Campaign | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const prevRouteViewRef = useRef<AppRoute['view']>(route.view);
+
+  const campaignsWithUnits = useMemo(() => {
+    const unitTotals = new Map<string, number>();
+    for (const dist of distributions) {
+      unitTotals.set(
+        dist.campaignId,
+        (unitTotals.get(dist.campaignId) ?? 0) + dist.quantity,
+      );
+    }
+    return campaigns.map((c) => ({
+      ...c,
+      reportedUnitsDistributed: unitTotals.get(c.id) ?? c.reportedUnitsDistributed ?? 0,
+    }));
+  }, [campaigns, distributions]);
 
   const selectedCampaign = useMemo(
-    () => (selectedCampaignId ? campaigns.find((c) => c.id === selectedCampaignId) ?? null : null),
-    [campaigns, selectedCampaignId],
+    () =>
+      selectedCampaignId
+        ? campaignsWithUnits.find((c) => c.id === selectedCampaignId) ?? null
+        : null,
+    [campaignsWithUnits, selectedCampaignId],
   );
 
   const refreshLiveWorkspace = async (orgId: string) => {
-    const [campRes, donRes, expRes, distRes, actRes] = await Promise.all([
-      fetchCampaigns(orgId),
-      fetchDonations(),
-      fetchExpenses(),
-      fetchDistributions(),
-      fetchActivities(),
+    const campRes = await fetchCampaigns(orgId);
+    const campaignIds = campRes.data.map((c) => c.id);
+    const [donRes, expRes, distRes, actRes] = await Promise.all([
+      fetchDonations(campaignIds),
+      fetchExpenses(campaignIds),
+      fetchDistributions(campaignIds),
+      fetchActivities(campaignIds),
     ]);
     setCampaigns(campRes.data);
     setDonations(donRes.data);
@@ -261,15 +295,51 @@ export default function App() {
     }
   }, [isDemoMode, currentUser, authLoading, campaigns, donations, expenses, distributions, activities]);
 
+  // Listen to browser navigation changes (/portal, /portal/campaigns, /dashboard)
+  // and refresh NGO live workspace whenever user returns to or focuses /dashboard
+  useEffect(() => {
+    const handlePopState = () => {
+      const nextRoute = parseRoute(window.location.pathname);
+      if (prevRouteViewRef.current !== 'dashboard' && nextRoute.view === 'dashboard') {
+        setActiveSection('overview');
+      }
+      prevRouteViewRef.current = nextRoute.view;
+      setRoute(nextRoute);
+      if (nextRoute.view === 'dashboard' && currentUser && currentOrgId) {
+        refreshLiveWorkspace(currentOrgId);
+      }
+    };
+    const handleFocusRefresh = () => {
+      if (
+        (typeof document === 'undefined' || document.visibilityState === 'visible') &&
+        route.view === 'dashboard' &&
+        currentUser &&
+        currentOrgId
+      ) {
+        refreshLiveWorkspace(currentOrgId);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    window.addEventListener('focus', handleFocusRefresh);
+    document.addEventListener('visibilitychange', handleFocusRefresh);
+    const intervalId = window.setInterval(handleFocusRefresh, 30000);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('focus', handleFocusRefresh);
+      document.removeEventListener('visibilitychange', handleFocusRefresh);
+      window.clearInterval(intervalId);
+    };
+  }, [route.view, currentUser, currentOrgId]);
+
   // Recalculate summary strictly from current campaigns state
   const summary = useMemo(
-    () => calculateDashboardSummary(campaigns),
-    [campaigns],
+    () => calculateDashboardSummary(campaignsWithUnits),
+    [campaignsWithUnits],
   );
 
   const filteredCampaigns = useMemo(
-    () => filterCampaigns(campaigns, searchQuery),
-    [campaigns, searchQuery],
+    () => filterCampaigns(campaignsWithUnits, searchQuery),
+    [campaignsWithUnits, searchQuery],
   );
 
   const currentNavMeta =
@@ -289,6 +359,8 @@ export default function App() {
     location: string;
     fundingTarget: number;
     description: string;
+    isPublished?: boolean;
+    imageUrl?: string | null;
   }) => {
     let targetOrgId = currentOrgId;
 
@@ -321,7 +393,9 @@ export default function App() {
       setActiveSection('overview');
       setSearchQuery('');
       setStatusMessage(
-        `Campaign "${payload.name}" saved to Supabase PostgreSQL and added to Active Relief Campaigns.`,
+        `Campaign "${payload.name}" saved to Supabase PostgreSQL ${
+          payload.isPublished ? 'and published to the Public Portal' : 'as a Private Draft'
+        }.`,
       );
       return;
     }
@@ -338,6 +412,8 @@ export default function App() {
       amountSpent: 0,
       distributionProgress: 0,
       status: 'Active',
+      isPublished: Boolean(payload.isPublished),
+      imageUrl: payload.imageUrl ?? null,
       createdAt: 'Today',
       cardanoReferenceId: null,
       midnightPolicyId: null,
@@ -373,10 +449,16 @@ export default function App() {
       description: string;
       fundingTarget: number;
       status: CampaignStatus;
+      isPublished: boolean;
+      imageUrl: string | null;
     }>,
   ) => {
+    setActionError(null);
     const { error } = await updateCampaign(campaignId, updates);
     if (error) {
+      if (currentUser) {
+        throw new Error(error);
+      }
       console.warn('Database updateCampaign notice:', error);
     }
 
@@ -389,6 +471,31 @@ export default function App() {
     }
 
     setStatusMessage('Campaign details updated successfully.');
+  };
+
+  // Delete Campaign Action
+  const handleConfirmDeleteCampaign = async (campaign: Campaign) => {
+    const { error } = await deleteCampaign(campaign.id);
+    if (error) {
+      if (currentUser) {
+        throw new Error(error);
+      }
+      console.warn('Database deleteCampaign notice:', error);
+    }
+
+    setCampaigns((prev) => prev.filter((c) => c.id !== campaign.id));
+    setDonations((prev) => prev.filter((d) => d.campaignId !== campaign.id));
+    setExpenses((prev) => prev.filter((e) => e.campaignId !== campaign.id));
+    setDistributions((prev) => prev.filter((d) => d.campaignId !== campaign.id));
+    if (selectedCampaignId === campaign.id) {
+      setSelectedCampaignId(null);
+    }
+
+    if (isLiveDb && currentOrgId) {
+      await refreshLiveWorkspace(currentOrgId);
+    }
+
+    setStatusMessage(`Campaign "${campaign.name}" was deleted.`);
   };
 
   const handleSeedDemoCampaigns = async () => {
@@ -476,6 +583,7 @@ export default function App() {
     amount: number;
     category: string;
     evidenceReference?: string;
+    isPublicEvidence?: boolean;
   }) => {
     const { data: expense, error } = await recordExpense(payload);
     if (error) {
@@ -548,6 +656,7 @@ export default function App() {
     distributionDate?: string;
     evidenceReference?: string;
     newDistributionProgress?: number;
+    isPublicEvidence?: boolean;
   }) => {
     const { data: dist, error } = await recordDistribution(payload);
     if (error) {
@@ -710,6 +819,28 @@ export default function App() {
       ? 'Organisation Dashboard'
       : `Organisation Dashboard / ${currentNavMeta.label}`;
 
+  // Public Transparency Portal Routes (/portal, /portal/campaigns, /portal/campaigns/:id)
+  if (route.view !== 'dashboard') {
+    return (
+      <div className="min-h-screen flex flex-col bg-[#F6F7F9] text-[#0F172A]">
+        <PortalNavbar
+          currentView={route.view}
+          isNgoAuthenticated={Boolean(currentUser)}
+        />
+        <main className="flex-1">
+          {route.view === 'portal-home' ? (
+            <PortalHomePage />
+          ) : route.view === 'portal-campaigns' ? (
+            <PortalCampaignsPage />
+          ) : (
+            <PortalCampaignDetailPage campaignId={route.campaignId} />
+          )}
+        </main>
+        <PortalFooter />
+      </div>
+    );
+  }
+
   if (authLoading) {
     return (
       <div className="min-h-screen bg-[#F6F7F9] flex items-center justify-center p-6">
@@ -764,7 +895,27 @@ export default function App() {
 
         <main className="flex-1 px-4 py-7 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-[1240px]">
-            {/* Accessible inline status notification banner */}
+            {/* Accessible inline status & error notification banners */}
+            {actionError && (
+              <div
+                role="alert"
+                className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900 shadow-xs"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-red-700" aria-hidden={true} />
+                  <p className="font-medium">{actionError}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActionError(null)}
+                  aria-label="Dismiss error"
+                  className="rounded-lg p-1 text-red-800 hover:bg-red-100"
+                >
+                  <X className="h-4 w-4" aria-hidden={true} />
+                </button>
+              </div>
+            )}
+
             {statusMessage && (
               <div
                 role="status"
@@ -791,7 +942,7 @@ export default function App() {
 
             {activeSection === 'overview' ? (
               <Dashboard
-                campaigns={campaigns}
+                campaigns={campaignsWithUnits}
                 filteredCampaigns={filteredCampaigns}
                 activities={activities}
                 summary={summary}
@@ -800,14 +951,30 @@ export default function App() {
                 onSearchChange={handleSearchChange}
                 onOpenCreateCampaign={() => setIsCreateModalOpen(true)}
                 onSelectCampaign={(campaign) => setSelectedCampaignId(campaign.id)}
+                onDeleteCampaign={setCampaignToDelete}
+                onTogglePublishCampaign={(campaign) => {
+                  handleUpdateCampaign(campaign.id, {
+                    isPublished: !campaign.isPublished,
+                  }).catch((err: unknown) => {
+                    setActionError((err as Error).message || 'Could not update publish visibility.');
+                  });
+                }}
+                onEditCampaignImage={setCampaignToEditImage}
               />
             ) : activeSection === 'campaigns' ? (
               <CampaignsPage
-                campaigns={campaigns}
+                campaigns={campaignsWithUnits}
                 isLiveDb={isLiveDb}
                 onOpenCreateCampaign={() => setIsCreateModalOpen(true)}
                 onSelectCampaign={(campaign) => setSelectedCampaignId(campaign.id)}
-                onUpdateCampaign={handleUpdateCampaign}
+                onUpdateCampaign={async (id, updates) => {
+                  try {
+                    await handleUpdateCampaign(id, updates);
+                  } catch (err) {
+                    setActionError((err as Error).message || 'Failed to update campaign.');
+                    throw err;
+                  }
+                }}
                 onSeedDemoCampaigns={handleSeedDemoCampaigns}
                 onQuickDonation={(campaignId) => {
                   setQuickCampaignId(campaignId);
@@ -821,6 +988,7 @@ export default function App() {
                   setQuickCampaignId(campaignId);
                   setIsRecordDistributionOpen(true);
                 }}
+                onDeleteCampaign={setCampaignToDelete}
                 onReturnToOverview={() => setActiveSection('overview')}
               />
             ) : activeSection === 'donations' ? (
@@ -877,6 +1045,7 @@ export default function App() {
       {/* Modals */}
       <CreateCampaignModal
         isOpen={isCreateModalOpen}
+        isLiveDb={isLiveDb}
         onClose={() => setIsCreateModalOpen(false)}
         onCreateCampaign={handleCreateCampaign}
       />
@@ -917,6 +1086,20 @@ export default function App() {
       <CampaignDetailsModal
         campaign={selectedCampaign}
         onClose={() => setSelectedCampaignId(null)}
+      />
+
+      <DeleteCampaignModal
+        campaign={campaignToDelete}
+        onClose={() => setCampaignToDelete(null)}
+        onConfirmDelete={handleConfirmDeleteCampaign}
+      />
+
+      <EditCampaignImageModal
+        campaign={campaignToEditImage}
+        onClose={() => setCampaignToEditImage(null)}
+        onSaveImage={async (campaignId, imageUrl) => {
+          await handleUpdateCampaign(campaignId, { imageUrl });
+        }}
       />
 
       <AuthModal

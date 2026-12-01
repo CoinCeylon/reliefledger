@@ -3,6 +3,7 @@ import {
   Bell,
   ChevronDown,
   Database,
+  Globe,
   LogIn,
   LogOut,
   Menu,
@@ -11,6 +12,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { navigateTo } from '../utils/router';
 import type {
   NavSectionId,
   NotificationItem,
@@ -235,6 +237,16 @@ export function Topbar({
             </div>
           )}
         </div>
+
+        {/* Public Transparency Portal shortcut */}
+        <button
+          type="button"
+          onClick={() => navigateTo('/portal')}
+          className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0B1F3A] hover:border-slate-300 hover:bg-slate-50 transition-colors"
+        >
+          <Globe className="h-3.5 w-3.5 text-[#0B3B2E]" aria-hidden={true} />
+          <span>Public Portal</span>
+        </button>
 
         {/* Live database indicator */}
         <div

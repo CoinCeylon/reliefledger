@@ -6,16 +6,23 @@ import {
   calculateFundingProgress,
   clampPercentage,
   filterCampaigns,
+  formatDisplayDate,
   formatLKR,
+  getCampaignStatusBadgeClass,
+  isValidCampaignImageUrl,
+  resolveCampaignImageUrl,
+  roundLkrValue,
   validateCampaignInput,
 } from './formatters';
 import { INITIAL_CAMPAIGNS } from '../data/mockData';
 
-test('formatLKR formats positive, zero, and negative values accurately', () => {
+test('formatLKR formats positive, zero, decimal, and negative values accurately', () => {
   assert.equal(formatLKR(2450000), 'LKR 2,450,000');
   assert.equal(formatLKR(1125000), 'LKR 1,125,000');
+  assert.equal(formatLKR(1250.5), 'LKR 1,250.50');
   assert.equal(formatLKR(0), 'LKR 0');
   assert.equal(formatLKR(-50000), '-LKR 50,000');
+  assert.equal(roundLkrValue(0.1 + 0.2), 0.3);
 });
 
 test('calculateDashboardSummary matches the exact sample figures and balance formula', () => {
@@ -93,4 +100,26 @@ test('validateCampaignInput rejects empty or invalid inputs and accepts valid da
     description: 'Emergency waterproof tarpaulins and drinking water packs for displaced families.',
   });
   assert.deepEqual(validErrors, {});
+});
+
+test('calculateDashboardSummary avoids IEEE-754 decimal drift when summing cents', () => {
+  const summary = calculateDashboardSummary([
+    { ...INITIAL_CAMPAIGNS[0], fundsReceived: 100.1, amountSpent: 30.05, fundingTarget: 500.25 },
+    { ...INITIAL_CAMPAIGNS[1], fundsReceived: 200.2, amountSpent: 70.1, fundingTarget: 499.75 },
+  ]);
+  assert.equal(summary.totalFundsReceived, 300.3);
+  assert.equal(summary.totalExpenses, 100.15);
+  assert.equal(summary.availableBalance, 200.15);
+  assert.equal(summary.totalFundingTarget, 1000);
+});
+
+test('formatDisplayDate, image resolution, and status badges stay consistent', () => {
+  assert.equal(formatDisplayDate('2026-12-01'), '01 Dec 2026');
+  assert.equal(formatDisplayDate(null), 'Recent');
+  assert.equal(resolveCampaignImageUrl('/images/campaign-food.jpg', 'Anything'), '/images/campaign-food.jpg');
+  assert.equal(resolveCampaignImageUrl(null, 'Pera flood relief'), '/images/campaign-flood.jpg');
+  assert.equal(isValidCampaignImageUrl('https://example.org/photo.jpg'), true);
+  assert.equal(isValidCampaignImageUrl('javascript:alert(1)'), false);
+  assert.ok(getCampaignStatusBadgeClass('Active').includes('emerald'));
+  assert.ok(getCampaignStatusBadgeClass('Paused').includes('amber'));
 });

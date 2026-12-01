@@ -19,6 +19,7 @@ export type CampaignStatus = 'Active' | 'Paused' | 'Completed';
 export interface Campaign {
   id: string;
   organizationId?: string;
+  organizationName?: string;
   name: string;
   location: string;
   description: string;
@@ -28,11 +29,93 @@ export interface Campaign {
   /** Separate operational metric representing physical aid delivered (0–100%). */
   distributionProgress: number;
   status: CampaignStatus;
+  isPublished?: boolean;
+  imageUrl?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  reportedUnitsDistributed?: number;
   createdAt: string;
   /** Optional future blockchain reference ID (null in frontend-only MVP). */
   cardanoReferenceId: string | null;
   /** Optional future privacy-policy reference for Midnight proofs (null in MVP). */
   midnightPolicyId: string | null;
+}
+
+export interface PublicPortalSummary {
+  activeCampaigns: number;
+  totalPublishedCampaigns: number;
+  totalReportedDonations: number;
+  totalReportedExpenses: number;
+  totalReportedDistributions: number;
+}
+
+export interface PublicCampaign {
+  id: string;
+  name: string;
+  location: string;
+  description: string;
+  organizationName: string;
+  imageUrl: string | null;
+  fundingTarget: number;
+  fundsReceived: number;
+  totalExpenses: number;
+  remainingBalance: number;
+  distributionProgress: number;
+  reportedUnitsDistributed: number;
+  donationCount?: number;
+  status: CampaignStatus;
+  startDate: string | null;
+  endDate: string | null;
+  createdAt: string;
+  cardanoReferenceId: string | null;
+  midnightPolicyId: string | null;
+}
+
+export interface PublicEvidenceItem {
+  id: string;
+  evidenceType: 'receipt' | 'report' | 'photograph' | 'document' | 'blockchain';
+  title: string;
+  summary: string;
+  documentUrl: string | null;
+  amount: number | null;
+  quantity: number | null;
+  evidenceReference: string | null;
+  evidenceHash: string | null;
+  cardanoTxRef: string | null;
+  approvalStatus: string;
+  submittedAt: string;
+}
+
+export interface PublicDistributionUpdate {
+  id: string;
+  description: string;
+  quantity: number;
+  distributionDate: string;
+  evidenceReference: string | null;
+  midnightProofRef: string | null;
+  cardanoTxRef: string | null;
+}
+
+export interface PublicDonationSummary {
+  id: string;
+  amount: number;
+  currency: string;
+  donationReference: string;
+  donationType: string;
+  createdAt: string;
+}
+
+export interface PublicCampaignDetail {
+  campaign: PublicCampaign;
+  approvedEvidence: PublicEvidenceItem[];
+  publicDistributions: PublicDistributionUpdate[];
+  recentDonations: PublicDonationSummary[];
+}
+
+export interface PublicSimulatedDonationResponse {
+  duplicate: boolean;
+  updatedFundsReceived: number;
+  donation: PublicDonationSummary;
 }
 
 export interface DonationRecord {

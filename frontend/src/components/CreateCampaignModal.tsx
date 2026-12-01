@@ -5,16 +5,23 @@ import type {
   CampaignValidationErrors,
   NewCampaignInput,
 } from '../types/disasterFund';
-import { validateCampaignInput } from '../utils/formatters';
+import {
+  isValidCampaignImageUrl,
+  validateCampaignInput,
+} from '../utils/formatters';
+import { CampaignImagePicker } from './CampaignImagePicker';
 
 interface CreateCampaignModalProps {
   isOpen: boolean;
+  isLiveDb?: boolean;
   onClose: () => void;
   onCreateCampaign: (payload: {
     name: string;
     location: string;
     fundingTarget: number;
     description: string;
+    isPublished: boolean;
+    imageUrl: string | null;
   }) => Promise<void> | void;
 }
 
@@ -27,10 +34,13 @@ const EMPTY_FORM: NewCampaignInput = {
 
 export function CreateCampaignModal({
   isOpen,
+  isLiveDb = false,
   onClose,
   onCreateCampaign,
 }: CreateCampaignModalProps) {
   const [formValues, setFormValues] = useState<NewCampaignInput>(EMPTY_FORM);
+  const [isPublished, setIsPublished] = useState(true);
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [errors, setErrors] = useState<CampaignValidationErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -42,6 +52,8 @@ export function CreateCampaignModal({
     }
 
     setFormValues(EMPTY_FORM);
+    setIsPublished(true);
+    setImageUrl(null);
     setErrors({});
     setSubmitting(false);
     setSubmitError(null);
@@ -88,6 +100,12 @@ export function CreateCampaignModal({
       return;
     }
 
+    const cleanedImage = imageUrl?.trim() || null;
+    if (cleanedImage && !isValidCampaignImageUrl(cleanedImage)) {
+      setSubmitError('Please enter a valid https:// image URL or select a preset cover image.');
+      return;
+    }
+
     const parsedTarget = Math.round(
       Number(formValues.fundingTarget.replace(/,/g, '').trim()),
     );
@@ -99,6 +117,8 @@ export function CreateCampaignModal({
         location: formValues.location.trim(),
         fundingTarget: parsedTarget,
         description: formValues.description.trim(),
+        isPublished,
+        imageUrl: cleanedImage,
       });
       setSubmitting(false);
     } catch (err) {
@@ -132,7 +152,9 @@ export function CreateCampaignModal({
               Create Relief Campaign
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Adds a new demonstration campaign to local dashboard state (no blockchain transaction yet).
+              {isLiveDb
+                ? 'Saves a new relief campaign to Supabase PostgreSQL (no blockchain transaction yet).'
+                : 'Adds a new demonstration campaign to local Demo Sandbox state.'}
             </p>
           </div>
           <button
@@ -306,6 +328,29 @@ export function CreateCampaignModal({
               </p>
             )}
           </div>
+
+          {/* Cover Image Picker */}
+          <CampaignImagePicker
+            value={imageUrl}
+            campaignName={formValues.name}
+            onChange={setImageUrl}
+          />
+
+          {/* Public Portal Publishing Toggle */}
+          <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-[#F8F9FA] px-3.5 py-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isPublished}
+              onChange={(e) => setIsPublished(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0B3B2E] focus:ring-[#0B3B2E]"
+            />
+            <span className="text-xs text-slate-700 leading-relaxed">
+              <strong className="font-semibold text-slate-900 block">
+                Publish to Public Transparency Portal
+              </strong>
+              Checked campaigns are visible on /portal for public viewing and simulated donations. Uncheck to save as a Private Draft.
+            </span>
+          </label>
 
           {/* Privacy reminder */}
           <p className="rounded-xl bg-[#F6F7F9] px-3.5 py-2.5 text-xs text-slate-600 leading-relaxed ring-1 ring-inset ring-slate-900/[0.05]">

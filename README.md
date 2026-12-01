@@ -1,5 +1,33 @@
 # reliefledger
 
+
+Step-by-Step Workflow
+
+1. Switch to the target branch. Ensure you are working on the correct local branch before pulling or making changes:bash
+```
+git switch <branch-name>
+```  
+Use code with caution.
+(If the branch does not exist locally yet, use git switch -c <branch-name> to create and switch to it).
+2. Pull the latest updates. Fetch and merge any remote changes so your local branch is up to date and avoids push rejections:bash
+```
+git pull origin <branch-name>
+``` 
+Use code with caution.
+(Tip: Using git pull --rebase origin <branch-name> keeps your commit history clean and linear.)
+3. Stage and commit your local changes. If you have modified files, add and save them to your local branch:bash
+```
+git add .
+git commit -m "Describe your changes"
+``` 
+Use code with caution.
+4. Push to the remote branch. Upload your local commits to the remote repository:bash
+```
+git push -u origin <branch-name>
+``` 
+Use code with caution.
+(The -u flag links your local branch to the remote branch, allowing you to use shorter git pull and git push commands in the future.)
+
 To run the application locally:
 # 1. Navigate into the frontend folder
 cd frontend

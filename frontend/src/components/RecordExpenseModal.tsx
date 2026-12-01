@@ -14,6 +14,7 @@ interface RecordExpenseModalProps {
     amount: number;
     category: string;
     evidenceReference?: string;
+    isPublicEvidence?: boolean;
   }) => Promise<void>;
 }
 
@@ -29,6 +30,7 @@ export function RecordExpenseModal({
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('Logistics');
   const [evidenceRef, setEvidenceRef] = useState('');
+  const [isPublicEvidence, setIsPublicEvidence] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -44,6 +46,7 @@ export function RecordExpenseModal({
     setDescription('');
     setAmount('');
     setEvidenceRef(`INV-EXP-${Math.floor(Math.random() * 90000 + 10000)}`);
+    setIsPublicEvidence(false);
     setErrorMessage(null);
     setLoading(false);
 
@@ -80,6 +83,7 @@ export function RecordExpenseModal({
         amount: Math.round(numAmount),
         category,
         evidenceReference: evidenceRef.trim() || undefined,
+        isPublicEvidence,
       });
       setLoading(false);
       onClose();
@@ -216,6 +220,21 @@ export function RecordExpenseModal({
               className="mt-1 block w-full rounded-md border border-slate-300 py-2 px-3 font-mono text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
             />
           </div>
+
+          <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-[#F8F9FA] p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isPublicEvidence}
+              onChange={(e) => setIsPublicEvidence(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0B3B2E] focus:ring-[#0B3B2E]"
+            />
+            <span className="text-xs text-slate-700 leading-relaxed">
+              <strong className="font-semibold text-slate-900 block">
+                Approve receipt summary for Public Transparency Portal
+              </strong>
+              Only approved non-personal expense summaries are shown to public donors.
+            </span>
+          </label>
 
           <p className="rounded-xl bg-[#F6F7F9] p-3 text-xs text-slate-600 leading-relaxed ring-1 ring-inset ring-slate-900/[0.05]">
             Accountability note: Recording an expense automatically updates the campaign&apos;s total spent balance and adjusts the organization&apos;s available funding pool.

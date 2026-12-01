@@ -34,6 +34,9 @@ interface DashboardProps {
   onSearchChange: (value: string) => void;
   onOpenCreateCampaign: () => void;
   onSelectCampaign: (campaign: Campaign) => void;
+  onDeleteCampaign?: (campaign: Campaign) => void;
+  onTogglePublishCampaign?: (campaign: Campaign) => void;
+  onEditCampaignImage?: (campaign: Campaign) => void;
 }
 
 export function Dashboard({
@@ -46,6 +49,9 @@ export function Dashboard({
   onSearchChange,
   onOpenCreateCampaign,
   onSelectCampaign,
+  onDeleteCampaign,
+  onTogglePublishCampaign,
+  onEditCampaignImage,
 }: DashboardProps) {
   const [sortMode, setSortMode] = useState<CampaignSortMode>('default');
   const formattedDate = formatSystemDate();
@@ -172,7 +178,7 @@ export function Dashboard({
               id="active-campaigns-heading"
               className="font-display text-lg font-bold text-slate-950"
             >
-              Active Relief Campaigns
+              Organisation Relief Campaigns
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Showing {displayedCampaigns.length} of {campaigns.length} · Funding progress and aid distribution are tracked separately
@@ -228,6 +234,9 @@ export function Dashboard({
                 key={campaign.id}
                 campaign={campaign}
                 onViewDetails={onSelectCampaign}
+                onDelete={onDeleteCampaign}
+                onTogglePublish={onTogglePublishCampaign}
+                onEditImage={onEditCampaignImage}
               />
             ))}
           </div>
@@ -269,7 +278,7 @@ export function Dashboard({
       {/* Financial Overview + Recent Activity split */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 items-start">
         <div className="xl:col-span-7">
-          <FinancialOverview summary={summary} campaigns={campaigns} />
+          <FinancialOverview summary={summary} campaigns={campaigns} isLiveDb={isLiveDb} />
         </div>
 
         <section
@@ -285,7 +294,9 @@ export function Dashboard({
                 Recent Activity
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Fictional sample activity · Not yet verified on-chain
+                {isLiveDb
+                  ? 'Recorded operational ledger · PostgreSQL'
+                  : 'Fictional sample activity · Demo Sandbox'}
               </p>
             </div>
             <span className="text-xs font-mono text-slate-400 tabular-nums shrink-0">
@@ -293,15 +304,21 @@ export function Dashboard({
             </span>
           </div>
 
-          <ul className="mt-5">
-            {activities.map((activity, index) => (
-              <ActivityItem
-                key={activity.id}
-                activity={activity}
-                isLast={index === activities.length - 1}
-              />
-            ))}
-          </ul>
+          {activities.length > 0 ? (
+            <ul className="mt-5">
+              {activities.map((activity, index) => (
+                <ActivityItem
+                  key={activity.id}
+                  activity={activity}
+                  isLast={index === activities.length - 1}
+                />
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-5 text-xs text-slate-500">
+              No operational events recorded yet. Activity logs will appear here as campaigns, donations, expenses, and distributions are logged.
+            </p>
+          )}
         </section>
       </div>
     </div>

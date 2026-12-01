@@ -1,14 +1,9 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { DistributionRecord } from '../types/disasterFund';
+import { formatDisplayDate } from '../utils/formatters';
 
 export function mapDbDistributionToModel(row: any): DistributionRecord {
-  const createdDate = row.distribution_date || (row.created_at
-    ? new Intl.DateTimeFormat('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      }).format(new Date(row.created_at))
-    : 'Recent');
+  const createdDate = formatDisplayDate(row.distribution_date || row.created_at);
 
   return {
     id: row.id,
@@ -22,8 +17,14 @@ export function mapDbDistributionToModel(row: any): DistributionRecord {
   };
 }
 
-export async function fetchDistributions(campaignId?: string): Promise<{ data: DistributionRecord[]; error: string | null }> {
+export async function fetchDistributions(
+  campaignFilter?: string | string[],
+): Promise<{ data: DistributionRecord[]; error: string | null }> {
   if (!isSupabaseConfigured || !supabase) {
+    return { data: [], error: null };
+  }
+
+  if (Array.isArray(campaignFilter) && campaignFilter.length === 0) {
     return { data: [], error: null };
   }
 
@@ -33,8 +34,10 @@ export async function fetchDistributions(campaignId?: string): Promise<{ data: D
       .select('*, campaigns(name)')
       .order('created_at', { ascending: false });
 
-    if (campaignId) {
-      query = query.eq('campaign_id', campaignId);
+    if (Array.isArray(campaignFilter)) {
+      query = query.in('campaign_id', campaignFilter);
+    } else if (campaignFilter) {
+      query = query.eq('campaign_id', campaignFilter);
     }
 
     const { data, error } = await query;
@@ -58,6 +61,7 @@ export async function recordDistribution(input: {
   distributionDate?: string;
   evidenceReference?: string;
   newDistributionProgress?: number;
+  isPublicEvidence?: boolean;
 }): Promise<{ data: DistributionRecord | null; error: string | null }> {
   const fallback: DistributionRecord = {
     id: `dist-${Date.now()}`,
@@ -87,7 +91,7 @@ export async function recordDistribution(input: {
       return { data: fallback, error: null };
     }
 
-    // Try atomic transaction stored procedure first
+    // Try 7-parameter atomic transaction stored procedure first
     const { data: rpcData, error: rpcError } = await supabase.rpc('record_distribution_transaction', {
       p_campaign_id: input.campaignId,
       p_description: input.description,
@@ -95,6 +99,7 @@ export async function recordDistribution(input: {
       p_distribution_date: input.distributionDate || new Date().toISOString().split('T')[0],
       p_evidence_reference: input.evidenceReference || null,
       p_new_progress: input.newDistributionProgress !== undefined ? input.newDistributionProgress : null,
+      p_is_public_evidence: Boolean(input.isPublicEvidence),
     });
 
     if (!rpcError && rpcData) {
@@ -110,6 +115,7 @@ export async function recordDistribution(input: {
         quantity: input.quantity,
         distribution_date: input.distributionDate || new Date().toISOString().split('T')[0],
         evidence_reference: input.evidenceReference || null,
+        is_public_evidence: Boolean(input.isPublicEvidence),
       })
       .select('*, campaigns(name)')
       .single();

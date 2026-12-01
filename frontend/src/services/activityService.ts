@@ -1,17 +1,10 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { ActivityRecord, ActivityType } from '../types/disasterFund';
 import { INITIAL_ACTIVITIES } from '../data/mockData';
+import { formatDateTimeDisplay } from '../utils/formatters';
 
 export function mapDbActivityToModel(row: any): ActivityRecord {
-  const createdDate = row.created_at
-    ? new Intl.DateTimeFormat('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      }).format(new Date(row.created_at))
-    : 'Recent';
+  const createdDate = formatDateTimeDisplay(row.created_at);
 
   return {
     id: row.id,
@@ -31,9 +24,15 @@ export function mapDbActivityToModel(row: any): ActivityRecord {
   };
 }
 
-export async function fetchActivities(campaignId?: string): Promise<{ data: ActivityRecord[]; error: string | null }> {
+export async function fetchActivities(
+  campaignFilter?: string | string[],
+): Promise<{ data: ActivityRecord[]; error: string | null }> {
   if (!isSupabaseConfigured || !supabase) {
     return { data: INITIAL_ACTIVITIES, error: null };
+  }
+
+  if (Array.isArray(campaignFilter) && campaignFilter.length === 0) {
+    return { data: [], error: null };
   }
 
   try {
@@ -43,17 +42,19 @@ export async function fetchActivities(campaignId?: string): Promise<{ data: Acti
       .order('created_at', { ascending: false })
       .limit(20);
 
-    if (campaignId) {
-      query = query.eq('campaign_id', campaignId);
+    if (Array.isArray(campaignFilter)) {
+      query = query.in('campaign_id', campaignFilter);
+    } else if (campaignFilter) {
+      query = query.eq('campaign_id', campaignFilter);
     }
 
     const { data, error } = await query;
     if (error) {
-      return { data: INITIAL_ACTIVITIES, error: error.message };
+      return { data: [], error: error.message };
     }
 
     if (!data || data.length === 0) {
-      return { data: INITIAL_ACTIVITIES, error: null };
+      return { data: [], error: null };
     }
 
     return {
@@ -61,6 +62,6 @@ export async function fetchActivities(campaignId?: string): Promise<{ data: Acti
       error: null,
     };
   } catch (err) {
-    return { data: INITIAL_ACTIVITIES, error: (err as Error).message };
+    return { data: [], error: (err as Error).message };
   }
 }

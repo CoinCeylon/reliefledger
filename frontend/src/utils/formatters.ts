@@ -1,18 +1,33 @@
 import type {
   Campaign,
+  CampaignStatus,
   CampaignValidationErrors,
   DashboardSummary,
   NewCampaignInput,
 } from '../types/disasterFund';
 
 /**
+ * Rounds an LKR value safely to integer cents (2 decimal places) to eliminate
+ * IEEE-754 floating-point drift during financial arithmetic.
+ */
+export function roundLkrValue(amount: number): number {
+  if (!Number.isFinite(amount)) {
+    return 0;
+  }
+  return Math.round((amount + Number.EPSILON) * 100) / 100;
+}
+
+/**
  * Formats a numeric amount into Sri Lankan Rupees (LKR) with thousand separators.
- * Example: 2450000 -> "LKR 2,450,000"
+ * Supports integer and fractional values cleanly.
+ * Example: 2450000 -> "LKR 2,450,000", 1250.5 -> "LKR 1,250.50"
  */
 export function formatLKR(amount: number): string {
-  const safeValue = Number.isFinite(amount) ? Math.round(amount) : 0;
+  const safeValue = roundLkrValue(amount);
+  const hasCents = Math.round(Math.abs(safeValue) * 100) % 100 !== 0;
   const formatted = new Intl.NumberFormat('en-US', {
-    maximumFractionDigits: 0,
+    minimumFractionDigits: hasCents ? 2 : 0,
+    maximumFractionDigits: hasCents ? 2 : 0,
   }).format(Math.abs(safeValue));
 
   return safeValue < 0 ? `-LKR ${formatted}` : `LKR ${formatted}`;
@@ -20,7 +35,7 @@ export function formatLKR(amount: number): string {
 
 /**
  * Calculates funding progress percentage directly from fundsReceived / fundingTarget.
- * Never hardcoded — always derived from financial values.
+ * Handles zero/negative targets and decimal inputs safely.
  */
 export function calculateFundingProgress(
   fundsReceived: number,
@@ -30,7 +45,12 @@ export function calculateFundingProgress(
     return 0;
   }
   const safeReceived = Math.max(0, Number.isFinite(fundsReceived) ? fundsReceived : 0);
-  return Math.round((safeReceived / fundingTarget) * 100);
+  const receivedCents = Math.round(safeReceived * 100);
+  const targetCents = Math.round(fundingTarget * 100);
+  if (targetCents <= 0) {
+    return 0;
+  }
+  return Math.round((receivedCents / targetCents) * 100);
 }
 
 /**
@@ -61,11 +81,13 @@ export function calculateDistributionProgress(
 }
 
 /**
- * Calculates remaining unspent balance for a single campaign.
+ * Calculates remaining unspent balance for a single campaign using exact integer cents.
  * Formula: Campaign Balance = Funds Received - Amount Spent
  */
 export function calculateCampaignRemaining(campaign: Pick<Campaign, 'fundsReceived' | 'amountSpent'>): number {
-  return campaign.fundsReceived - campaign.amountSpent;
+  const receivedCents = Math.round((Number.isFinite(campaign.fundsReceived) ? Math.max(0, campaign.fundsReceived) : 0) * 100);
+  const spentCents = Math.round((Number.isFinite(campaign.amountSpent) ? Math.max(0, campaign.amountSpent) : 0) * 100);
+  return (receivedCents - spentCents) / 100;
 }
 
 /**
@@ -73,11 +95,17 @@ export function calculateCampaignRemaining(campaign: Pick<Campaign, 'fundsReceiv
  * summary cards and financial breakdowns always remain 100% mathematically consistent.
  */
 export function calculateDashboardSummary(campaigns: Campaign[]): DashboardSummary {
-  const totalFundsReceived = campaigns.reduce((sum, item) => sum + item.fundsReceived, 0);
-  const totalExpenses = campaigns.reduce((sum, item) => sum + item.amountSpent, 0);
-  const availableBalance = totalFundsReceived - totalExpenses;
+  const totalFundsReceived = roundLkrValue(
+    campaigns.reduce((sum, item) => sum + item.fundsReceived, 0),
+  );
+  const totalExpenses = roundLkrValue(
+    campaigns.reduce((sum, item) => sum + item.amountSpent, 0),
+  );
+  const availableBalance = roundLkrValue(totalFundsReceived - totalExpenses);
   const activeCampaignCount = campaigns.filter((item) => item.status === 'Active').length;
-  const totalFundingTarget = campaigns.reduce((sum, item) => sum + item.fundingTarget, 0);
+  const totalFundingTarget = roundLkrValue(
+    campaigns.reduce((sum, item) => sum + item.fundingTarget, 0),
+  );
 
   const overallFundingPercentage = calculateFundingProgress(
     totalFundsReceived,
@@ -183,4 +211,103 @@ export function formatActivityTime(date: Date = new Date()): string {
     minute: '2-digit',
   }).format(date);
   return `Today, ${timeString}`;
+}
+
+/**
+ * Parses YYYY-MM-DD calendar strings in local time (avoiding UTC off-by-one shifts)
+ * and formats ISO timestamps consistently across Dashboard and Public Portal views.
+ */
+export function formatDisplayDate(isoDate?: string | null): string {
+  if (!isoDate) return 'Recent';
+  const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  const parsed = dateOnlyMatch
+    ? new Date(Number(dateOnlyMatch[1]), Number(dateOnlyMatch[2]) - 1, Number(dateOnlyMatch[3]))
+    : new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  return new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(parsed);
+}
+
+/**
+ * Formats an ISO timestamp with date and 24-hour time consistently across ledger tables.
+ */
+export function formatDateTimeDisplay(isoDate?: string | null): string {
+  if (!isoDate) return 'Recent';
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  return new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(parsed);
+}
+
+/**
+ * Standardized status badge styling shared across Dashboard and Public Portal.
+ */
+export function getCampaignStatusBadgeClass(status: CampaignStatus): string {
+  if (status === 'Active') {
+    return 'bg-emerald-50 text-[#0B3B2E] ring-1 ring-inset ring-emerald-900/15';
+  }
+  if (status === 'Paused') {
+    return 'bg-amber-50 text-amber-900 ring-1 ring-inset ring-amber-900/15';
+  }
+  return 'bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-900/10';
+}
+
+export interface CampaignImagePreset {
+  id: string;
+  label: string;
+  url: string;
+}
+
+export const CAMPAIGN_IMAGE_PRESETS: readonly CampaignImagePreset[] = [
+  { id: 'flood', label: 'Flood & Shelter', url: '/images/campaign-flood.jpg' },
+  { id: 'food', label: 'Food & Rations', url: '/images/campaign-food.jpg' },
+  { id: 'medical', label: 'Medical Supplies', url: '/images/campaign-medical.jpg' },
+  { id: 'hub', label: 'Relief Hub', url: '/images/hero-relief.jpg' },
+] as const;
+
+/**
+ * Resolves a campaign's canonical cover image URL consistently on both Dashboard and Public Portal.
+ */
+export function resolveCampaignImageUrl(
+  imageUrl?: string | null,
+  campaignName?: string,
+): string {
+  const trimmed = imageUrl?.trim();
+  if (trimmed && isValidCampaignImageUrl(trimmed)) {
+    return trimmed;
+  }
+  const name = (campaignName || '').toLowerCase();
+  if (name.includes('food') || name.includes('ration') || name.includes('nutrition')) {
+    return '/images/campaign-food.jpg';
+  }
+  if (name.includes('medical') || name.includes('health') || name.includes('clinic')) {
+    return '/images/campaign-medical.jpg';
+  }
+  if (name.includes('flood') || name.includes('shelter') || name.includes('water') || name.includes('cyclone')) {
+    return '/images/campaign-flood.jpg';
+  }
+  return '/images/hero-relief.jpg';
+}
+
+/**
+ * Validates that a custom campaign image URL uses local `/images/`, `https://`, or `http://`.
+ */
+export function isValidCampaignImageUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith('/images/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
 }

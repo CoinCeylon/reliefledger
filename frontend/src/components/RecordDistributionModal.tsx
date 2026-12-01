@@ -16,6 +16,7 @@ interface RecordDistributionModalProps {
     distributionDate?: string;
     evidenceReference?: string;
     newDistributionProgress?: number;
+    isPublicEvidence?: boolean;
   }) => Promise<void>;
 }
 
@@ -33,6 +34,7 @@ export function RecordDistributionModal({
   const [newProgress, setNewProgress] = useState(String(campaigns[0]?.distributionProgress || 0));
   const [hasManualProgress, setHasManualProgress] = useState(false);
   const [evidenceRef, setEvidenceRef] = useState('');
+  const [isPublicEvidence, setIsPublicEvidence] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -53,6 +55,7 @@ export function RecordDistributionModal({
     const todayIso = new Date().toISOString().split('T')[0];
     setDistributionDate(todayIso);
     setEvidenceRef(`DIST-BATCH-${Math.floor(Math.random() * 90000 + 10000)}`);
+    setIsPublicEvidence(false);
     setErrorMessage(null);
     setLoading(false);
 
@@ -124,6 +127,7 @@ export function RecordDistributionModal({
         distributionDate: distributionDate || undefined,
         evidenceReference: evidenceRef.trim() || undefined,
         newDistributionProgress: numProg !== undefined ? Math.round(numProg) : undefined,
+        isPublicEvidence,
       });
       setLoading(false);
       onClose();
@@ -274,6 +278,21 @@ export function RecordDistributionModal({
               />
             </div>
           </div>
+
+          <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-[#F8F9FA] p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isPublicEvidence}
+              onChange={(e) => setIsPublicEvidence(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0B3B2E] focus:ring-[#0B3B2E]"
+            />
+            <span className="text-xs text-slate-700 leading-relaxed">
+              <strong className="font-semibold text-slate-900 block">
+                Approve distribution milestone for Public Transparency Portal
+              </strong>
+              Only aggregated non-personal delivery updates appear publicly.
+            </span>
+          </label>
 
           <p className="rounded-xl bg-[#F6F7F9] p-3 text-xs text-slate-600 leading-relaxed ring-1 ring-inset ring-slate-900/[0.05]">
             Privacy reminder: Log quantity, batch receipts, and relief hubs only. Beneficiary personal information is never recorded or stored in this table.

@@ -11,6 +11,7 @@ import {
   Receipt,
   Search,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import type { Campaign, CampaignStatus } from '../types/disasterFund';
@@ -19,7 +20,11 @@ import {
   calculateFundingProgress,
   clampPercentage,
   formatLKR,
+  getCampaignStatusBadgeClass,
+  isValidCampaignImageUrl,
 } from '../utils/formatters';
+import { CampaignImage } from '../components/portal/CampaignImage';
+import { CampaignImagePicker } from '../components/CampaignImagePicker';
 
 interface CampaignsPageProps {
   campaigns: Campaign[];
@@ -34,12 +39,15 @@ interface CampaignsPageProps {
       description: string;
       fundingTarget: number;
       status: CampaignStatus;
+      isPublished: boolean;
+      imageUrl: string | null;
     }>,
   ) => Promise<void>;
   onSeedDemoCampaigns?: () => Promise<void>;
   onQuickDonation: (campaignId: string) => void;
   onQuickExpense: (campaignId: string) => void;
   onQuickDistribution: (campaignId: string) => void;
+  onDeleteCampaign: (campaign: Campaign) => void;
   onReturnToOverview: () => void;
 }
 
@@ -53,6 +61,7 @@ export function CampaignsPage({
   onQuickDonation,
   onQuickExpense,
   onQuickDistribution,
+  onDeleteCampaign,
   onReturnToOverview,
 }: CampaignsPageProps) {
   const [statusFilter, setStatusFilter] = useState<'All' | CampaignStatus>('All');
@@ -63,6 +72,8 @@ export function CampaignsPage({
   const [editTarget, setEditTarget] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editStatus, setEditStatus] = useState<CampaignStatus>('Active');
+  const [editPublished, setEditPublished] = useState(false);
+  const [editImageUrl, setEditImageUrl] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
@@ -91,6 +102,8 @@ export function CampaignsPage({
     setEditTarget(String(campaign.fundingTarget));
     setEditDescription(campaign.description);
     setEditStatus(campaign.status);
+    setEditPublished(Boolean(campaign.isPublished));
+    setEditImageUrl(campaign.imageUrl ?? null);
     setEditError(null);
     setSavingEdit(false);
   };
@@ -117,6 +130,11 @@ export function CampaignsPage({
       setEditError('Description must be at least 15 characters.');
       return;
     }
+    const cleanedImage = editImageUrl?.trim() || null;
+    if (cleanedImage && !isValidCampaignImageUrl(cleanedImage)) {
+      setEditError('Please enter a valid https:// image URL or choose a preset.');
+      return;
+    }
 
     setSavingEdit(true);
     try {
@@ -126,6 +144,8 @@ export function CampaignsPage({
         description: editDescription.trim(),
         fundingTarget: Math.round(parsedTarget),
         status: editStatus,
+        isPublished: editPublished,
+        imageUrl: cleanedImage,
       });
       setSavingEdit(false);
       setEditingCampaign(null);
@@ -253,34 +273,51 @@ export function CampaignsPage({
                 className="surface-card rounded-xl p-5 sm:p-6 transition-shadow hover:shadow-md"
               >
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <h3 className="font-display text-lg font-bold text-slate-950">
-                        {campaign.name}
-                      </h3>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                          campaign.status === 'Active'
-                            ? 'bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-900/10'
-                            : campaign.status === 'Paused'
-                              ? 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-900/10'
-                              : 'bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-900/10'
-                        }`}
-                      >
-                        {campaign.status}
-                      </span>
+                  <div className="flex items-start gap-4 min-w-0 flex-1">
+                    <div className="hidden sm:block h-20 w-28 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+                      <CampaignImage
+                        src={campaign.imageUrl}
+                        campaignName={campaign.name}
+                        alt={`${campaign.name} thumbnail`}
+                        className="h-full w-full"
+                      />
                     </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <h3 className="font-display text-lg font-bold text-slate-950">
+                          {campaign.name}
+                        </h3>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${getCampaignStatusBadgeClass(campaign.status)}`}
+                        >
+                          {campaign.status}
+                        </span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                            campaign.isPublished
+                              ? 'bg-sky-50 text-sky-900 ring-1 ring-inset ring-sky-900/10'
+                              : 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-900/10'
+                          }`}
+                        >
+                          {campaign.isPublished ? 'Published to Portal' : 'Private Draft'}
+                        </span>
+                      </div>
 
-                    <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
-                      <MapPin className="h-3.5 w-3.5 text-slate-400" />
-                      <span>{campaign.location}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>Opened {campaign.createdAt}</span>
-                    </p>
+                      <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
+                        <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                        <span>{campaign.location}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {campaign.startDate
+                            ? `Started ${campaign.startDate}`
+                            : `Opened ${campaign.createdAt}`}
+                        </span>
+                      </p>
 
-                    <p className="mt-2.5 text-sm text-slate-600 leading-relaxed max-w-3xl">
-                      {campaign.description}
-                    </p>
+                      <p className="mt-2.5 text-sm text-slate-600 leading-relaxed max-w-3xl">
+                        {campaign.description}
+                      </p>
+                    </div>
                   </div>
 
                   {/* Quick Actions */}
@@ -316,6 +353,24 @@ export function CampaignsPage({
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                       <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateCampaign(campaign.id, { isPublished: !campaign.isPublished }).catch(() => {});
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+                    >
+                      <span>{campaign.isPublished ? 'Unpublish' : 'Publish'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteCampaign(campaign)}
+                      aria-label={`Delete ${campaign.name}`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 transition-colors"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden={true} />
+                      <span>Delete</span>
                     </button>
                     <button
                       type="button"
@@ -437,7 +492,7 @@ export function CampaignsPage({
             onClick={() => setEditingCampaign(null)}
             aria-hidden="true"
           />
-          <div className="relative z-10 w-full max-w-lg rounded-2xl border border-slate-200/90 bg-white shadow-2xl">
+          <div className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
               <h2 id="edit-campaign-title" className="font-display text-lg font-bold text-slate-950">
                 Edit Campaign
@@ -518,6 +573,27 @@ export function CampaignsPage({
                   className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
                 />
               </div>
+
+              <CampaignImagePicker
+                value={editImageUrl}
+                campaignName={editName}
+                onChange={setEditImageUrl}
+              />
+
+              <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-[#F8F9FA] p-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editPublished}
+                  onChange={(e) => setEditPublished(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0B3B2E] focus:ring-[#0B3B2E]"
+                />
+                <span className="text-xs text-slate-700">
+                  <strong className="font-semibold text-slate-900 block">
+                    Published on Public Transparency Portal
+                  </strong>
+                  Visible to public visitors on /portal and /portal/campaigns.
+                </span>
+              </label>
 
               <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
                 <button

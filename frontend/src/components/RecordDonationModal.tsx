@@ -140,7 +140,7 @@ export function RecordDonationModal({
             >
               {campaigns.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name} ({c.location})
+                  {c.name} ({c.location} · {c.status})
                 </option>
               ))}
             </select>

@@ -1,17 +1,9 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { ExpenseRecord } from '../types/disasterFund';
-import { formatLKR } from '../utils/formatters';
+import { formatDateTimeDisplay, formatLKR } from '../utils/formatters';
 
 export function mapDbExpenseToModel(row: any): ExpenseRecord {
-  const createdDate = row.created_at
-    ? new Intl.DateTimeFormat('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      }).format(new Date(row.created_at))
-    : 'Recent';
+  const createdDate = formatDateTimeDisplay(row.created_at);
 
   return {
     id: row.id,
@@ -25,8 +17,14 @@ export function mapDbExpenseToModel(row: any): ExpenseRecord {
   };
 }
 
-export async function fetchExpenses(campaignId?: string): Promise<{ data: ExpenseRecord[]; error: string | null }> {
+export async function fetchExpenses(
+  campaignFilter?: string | string[],
+): Promise<{ data: ExpenseRecord[]; error: string | null }> {
   if (!isSupabaseConfigured || !supabase) {
+    return { data: [], error: null };
+  }
+
+  if (Array.isArray(campaignFilter) && campaignFilter.length === 0) {
     return { data: [], error: null };
   }
 
@@ -36,8 +34,10 @@ export async function fetchExpenses(campaignId?: string): Promise<{ data: Expens
       .select('*, campaigns(name)')
       .order('created_at', { ascending: false });
 
-    if (campaignId) {
-      query = query.eq('campaign_id', campaignId);
+    if (Array.isArray(campaignFilter)) {
+      query = query.in('campaign_id', campaignFilter);
+    } else if (campaignFilter) {
+      query = query.eq('campaign_id', campaignFilter);
     }
 
     const { data, error } = await query;
@@ -60,6 +60,7 @@ export async function recordExpense(input: {
   amount: number;
   category: string;
   evidenceReference?: string;
+  isPublicEvidence?: boolean;
 }): Promise<{ data: ExpenseRecord | null; error: string | null }> {
   const fallback: ExpenseRecord = {
     id: `exp-${Date.now()}`,
@@ -89,13 +90,14 @@ export async function recordExpense(input: {
       return { data: fallback, error: null };
     }
 
-    // Try atomic transaction stored procedure first
+    // Try 6-parameter atomic transaction stored procedure first
     const { data: rpcData, error: rpcError } = await supabase.rpc('record_expense_transaction', {
       p_campaign_id: input.campaignId,
       p_amount: input.amount,
       p_description: input.description,
       p_category: input.category,
       p_evidence_reference: input.evidenceReference || null,
+      p_is_public_evidence: Boolean(input.isPublicEvidence),
     });
 
     if (!rpcError && rpcData) {
@@ -111,6 +113,7 @@ export async function recordExpense(input: {
         amount: input.amount,
         category: input.category,
         evidence_reference: input.evidenceReference || null,
+        is_public_evidence: Boolean(input.isPublicEvidence),
       })
       .select('*, campaigns(name)')
       .single();

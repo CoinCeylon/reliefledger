@@ -1,11 +1,10 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { Campaign, NewCampaignInput } from '../types/disasterFund';
 import { INITIAL_CAMPAIGNS } from '../data/mockData';
+import { formatDisplayDate } from '../utils/formatters';
 
 export function mapDbCampaignToModel(row: any): Campaign {
-  const createdDate = row.created_at
-    ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(row.created_at))
-    : 'Recent';
+  const createdDate = formatDisplayDate(row.created_at);
 
   return {
     id: row.id,
@@ -18,6 +17,10 @@ export function mapDbCampaignToModel(row: any): Campaign {
     amountSpent: Number(row.total_expenses) || 0,
     distributionProgress: Number(row.distribution_progress) || 0,
     status: (row.status as Campaign['status']) || 'Active',
+    isPublished: Boolean(row.is_published),
+    imageUrl: row.image_url || null,
+    startDate: row.start_date ? formatDisplayDate(row.start_date) : null,
+    endDate: row.end_date ? formatDisplayDate(row.end_date) : null,
     createdAt: createdDate,
     cardanoReferenceId: row.cardano_reference_id || null,
     midnightPolicyId: row.midnight_policy_id || null,
@@ -64,6 +67,8 @@ export async function createCampaign(
     location: string;
     fundingTarget: number;
     description: string;
+    isPublished?: boolean;
+    imageUrl?: string | null;
   }
 ): Promise<{ data: Campaign | null; error: string | null }> {
   const todayShort = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date());
@@ -78,6 +83,8 @@ export async function createCampaign(
     amountSpent: 0,
     distributionProgress: 0,
     status: 'Active',
+    isPublished: Boolean(input.isPublished),
+    imageUrl: input.imageUrl || null,
     createdAt: todayShort,
     cardanoReferenceId: null,
     midnightPolicyId: null,
@@ -100,13 +107,17 @@ export async function createCampaign(
       return { data: fallbackCampaign, error: null };
     }
 
-    // Try transaction RPC first
+    // Try 9-parameter transaction RPC first (unambiguous signature)
     const { data: rpcData, error: rpcError } = await supabase.rpc('create_campaign_transaction', {
       p_organization_id: organizationId,
       p_name: input.name,
       p_location: input.location,
       p_description: input.description,
       p_funding_target: input.fundingTarget,
+      p_is_published: Boolean(input.isPublished),
+      p_image_url: input.imageUrl ?? null,
+      p_start_date: new Date().toISOString().split('T')[0],
+      p_end_date: null,
     });
 
     if (!rpcError && rpcData) {
@@ -126,6 +137,8 @@ export async function createCampaign(
         total_expenses: 0,
         distribution_progress: 0,
         status: 'Active',
+        is_published: Boolean(input.isPublished),
+        image_url: input.imageUrl ?? null,
       })
       .select()
       .single();
@@ -157,6 +170,8 @@ export async function updateCampaign(
     fundingTarget: number;
     status: Campaign['status'];
     distributionProgress: number;
+    isPublished: boolean;
+    imageUrl: string | null;
   }>
 ): Promise<{ error: string | null }> {
   if (!isSupabaseConfigured || !supabase) {
@@ -181,13 +196,67 @@ export async function updateCampaign(
     if (updates.fundingTarget !== undefined) payload.funding_target = updates.fundingTarget;
     if (updates.status !== undefined) payload.status = updates.status;
     if (updates.distributionProgress !== undefined) payload.distribution_progress = updates.distributionProgress;
+    if (updates.isPublished !== undefined) payload.is_published = updates.isPublished;
+    if (updates.imageUrl !== undefined) payload.image_url = updates.imageUrl;
 
-    const { error } = await supabase
+    const { data: updatedRows, error } = await supabase
       .from('campaigns')
       .update(payload)
-      .eq('id', campaignId);
+      .eq('id', campaignId)
+      .select('id');
 
-    return { error: error ? error.message : null };
+    if (error) {
+      return { error: error.message };
+    }
+
+    if (!updatedRows || updatedRows.length === 0) {
+      return {
+        error: 'Campaign could not be updated in PostgreSQL (not found or permission denied).',
+      };
+    }
+
+    return { error: null };
+  } catch (err) {
+    return { error: (err as Error).message };
+  }
+}
+
+export async function deleteCampaign(
+  campaignId: string,
+): Promise<{ error: string | null }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { error: null };
+  }
+
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(campaignId);
+  if (!isUuid) {
+    return { error: null };
+  }
+
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData?.session) {
+      return { error: null };
+    }
+
+    const { data: deletedRows, error } = await supabase
+      .from('campaigns')
+      .delete()
+      .eq('id', campaignId)
+      .select('id');
+
+    if (error) {
+      return { error: error.message };
+    }
+
+    if (!deletedRows || deletedRows.length === 0) {
+      return {
+        error:
+          'Campaign was not deleted in PostgreSQL. Apply supabase/migrations/20261201214500_fix_rpc_overloads_and_delete.sql in Supabase SQL Editor.',
+      };
+    }
+
+    return { error: null };
   } catch (err) {
     return { error: (err as Error).message };
   }
@@ -207,7 +276,7 @@ export async function seedDemoCampaignsInDb(organizationId: string): Promise<{ e
       return { error: null };
     }
 
-    // Direct insert fallback if RPC is not loaded
+    // Direct insert fallback if RPC is not loaded (default to Private Draft)
     const rows = INITIAL_CAMPAIGNS.map((c) => ({
       organization_id: organizationId,
       name: c.name,
@@ -218,6 +287,8 @@ export async function seedDemoCampaignsInDb(organizationId: string): Promise<{ e
       total_expenses: c.amountSpent,
       distribution_progress: c.distributionProgress,
       status: c.status,
+      is_published: false,
+      image_url: c.imageUrl || null,
     }));
 
     const { error } = await supabase.from('campaigns').insert(rows);

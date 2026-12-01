@@ -8,9 +8,10 @@ import {
 interface FinancialOverviewProps {
   summary: DashboardSummary;
   campaigns: Campaign[];
+  isLiveDb?: boolean;
 }
 
-export function FinancialOverview({ summary, campaigns }: FinancialOverviewProps) {
+export function FinancialOverview({ summary, campaigns, isLiveDb = false }: FinancialOverviewProps) {
   const spentPercentage = clampPercentage(summary.expenseUtilizationPercentage);
   const remainingPercentage =
     summary.totalFundsReceived > 0 ? Math.max(0, 100 - spentPercentage) : 0;
@@ -35,8 +36,9 @@ export function FinancialOverview({ summary, campaigns }: FinancialOverviewProps
             Financial Overview
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Reconciled across {campaigns.length} active{' '}
-            {campaigns.length === 1 ? 'campaign' : 'campaigns'} · Demo figures
+            Reconciled across {campaigns.length}{' '}
+            {campaigns.length === 1 ? 'campaign' : 'campaigns'} ({summary.activeCampaignCount} active) ·{' '}
+            {isLiveDb ? 'Live PostgreSQL totals' : 'Demo figures'}
           </p>
         </div>
         <p className="text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap shrink-0">
