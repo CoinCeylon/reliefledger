@@ -30,6 +30,7 @@ import {
 import { navigateTo } from '../../utils/router';
 import { CampaignImage } from '../../components/portal/CampaignImage';
 import { PublicDonationPanel } from '../../components/portal/PublicDonationPanel';
+import { CardanoVerificationPanel } from '../../components/portal/CardanoVerificationPanel';
 
 interface PortalCampaignDetailPageProps {
   campaignId: string;
@@ -504,10 +505,10 @@ export function PortalCampaignDetailPage({
               <div className="flex-1 space-y-3">
                 <div>
                   <h2 className="font-display text-base font-bold text-[#0B1F3A]">
-                    Blockchain Verification &amp; Privacy Readiness (Phase 3)
+                    Blockchain Verification &amp; Privacy
                   </h2>
                   <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                    Cardano anchoring and Midnight zero-knowledge beneficiary privacy proofs will be enabled in the next milestone. No synthetic hashes are generated before real anchoring.
+                    Records anchored on Cardano have their SHA-256 fingerprint stored on the public Preprod testnet. Press Verify to re-check a record against the blockchain. No personal details are ever stored on-chain. Midnight zero-knowledge beneficiary privacy proofs are the next milestone.
                   </p>
                 </div>
 
@@ -528,6 +529,13 @@ export function PortalCampaignDetailPage({
                       {campaign.midnightPolicyId || 'Pending — Off-chain private protection active'}
                     </span>
                   </div>
+                </div>
+
+                <div>
+                  <h3 className="mb-2 text-xs font-semibold text-slate-500">
+                    Records anchored on Cardano
+                  </h3>
+                  <CardanoVerificationPanel campaignId={campaign.id} />
                 </div>
               </div>
             </div>

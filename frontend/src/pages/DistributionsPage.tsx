@@ -1,5 +1,6 @@
 import { PackageCheck, Plus, ArrowLeft } from 'lucide-react';
 import type { Campaign, DistributionRecord } from '../types/disasterFund';
+import { AnchorCell, useRecordAnchors } from '../components/AnchorButton';
 
 interface DistributionsPageProps {
   distributions: DistributionRecord[];
@@ -15,6 +16,7 @@ export function DistributionsPage({
   onReturnToOverview,
 }: DistributionsPageProps) {
   const totalUnits = distributions.reduce((sum, d) => sum + d.quantity, 0);
+  const { anchors, addAnchor } = useRecordAnchors('distribution', distributions.map((d) => d.id));
   const avgProgress =
     campaigns.length > 0
       ? Math.round(campaigns.reduce((sum, c) => sum + c.distributionProgress, 0) / campaigns.length)
@@ -112,6 +114,7 @@ export function DistributionsPage({
                   <th scope="col" className="pb-2.5 px-3 font-medium">Description / Scope</th>
                   <th scope="col" className="pb-2.5 px-3 font-medium">Evidence Batch</th>
                   <th scope="col" className="pb-2.5 px-3 font-medium">Date</th>
+                  <th scope="col" className="pb-2.5 px-3 font-medium">Cardano</th>
                   <th scope="col" className="pb-2.5 pl-3 text-right font-medium">Quantity</th>
                 </tr>
               </thead>
@@ -128,6 +131,14 @@ export function DistributionsPage({
                       {d.evidenceReference || '—'}
                     </td>
                     <td className="py-3 px-3 text-xs text-slate-500">{d.distributionDate}</td>
+                    <td className="py-3 px-3">
+                      <AnchorCell
+                        recordType="distribution"
+                        recordId={d.id}
+                        anchor={anchors[d.id]}
+                        onAnchored={addAnchor}
+                      />
+                    </td>
                     <td className="py-3 pl-3 text-right font-mono text-sm font-bold text-slate-900 tabular-nums">
                       {d.quantity.toLocaleString()} pkgs
                     </td>

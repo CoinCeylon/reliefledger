@@ -1,0 +1,17 @@
+{
+  "name": "disasterfund-cardano-anchor",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Backend that anchors DisasterFund record hashes on Cardano Preprod",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node --env-file=.env src/server.js",
+    "test": "node --test",
+    "new-wallet": "node scripts/new-wallet.js",
+    "smoke": "node --env-file=.env scripts/smoke.js"
+  },
+  "dependencies": {
+    "@meshsdk/core": "^1.9.1"
+  }
+}
