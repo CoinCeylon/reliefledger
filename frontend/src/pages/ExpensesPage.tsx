@@ -1,6 +1,7 @@
 import { Receipt, Plus, ArrowLeft } from 'lucide-react';
 import type { Campaign, ExpenseRecord } from '../types/disasterFund';
 import { formatLKR } from '../utils/formatters';
+import { AnchorCell, useRecordAnchors } from '../components/AnchorButton';
 
 interface ExpensesPageProps {
   expenses: ExpenseRecord[];
@@ -16,6 +17,7 @@ export function ExpensesPage({
   onReturnToOverview,
 }: ExpensesPageProps) {
   const totalExpensesLkr = expenses.reduce((sum, e) => sum + e.amount, 0);
+  const { anchors, addAnchor } = useRecordAnchors('expense', expenses.map((e) => e.id));
 
   return (
     <div className="space-y-6">
@@ -110,6 +112,7 @@ export function ExpensesPage({
                   <th scope="col" className="pb-2.5 px-3 font-medium">Category</th>
                   <th scope="col" className="pb-2.5 px-3 font-medium">Evidence Ref</th>
                   <th scope="col" className="pb-2.5 px-3 font-medium">Date</th>
+                  <th scope="col" className="pb-2.5 px-3 font-medium">Cardano</th>
                   <th scope="col" className="pb-2.5 pl-3 text-right font-medium">Amount</th>
                 </tr>
               </thead>
@@ -131,6 +134,14 @@ export function ExpensesPage({
                       {e.evidenceReference || '—'}
                     </td>
                     <td className="py-3 px-3 text-xs text-slate-500">{e.createdAt}</td>
+                    <td className="py-3 px-3">
+                      <AnchorCell
+                        recordType="expense"
+                        recordId={e.id}
+                        anchor={anchors[e.id]}
+                        onAnchored={addAnchor}
+                      />
+                    </td>
                     <td className="py-3 pl-3 text-right font-mono text-sm font-bold text-slate-950 tabular-nums">
                       {formatLKR(e.amount)}
                     </td>

@@ -35,13 +35,18 @@ export function RecordExpenseModal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const descRef = useRef<HTMLInputElement>(null);
+  // The app reloads data every 30s and on window focus, which creates a new `campaigns`
+  // array. Read it through a ref so the form only resets when it OPENS, never mid-typing.
+  const campaignsRef = useRef(campaigns);
+  campaignsRef.current = campaigns;
 
   useEffect(() => {
     if (!isOpen) return;
+    const latest = campaignsRef.current;
     const preferredId =
-      defaultCampaignId && campaigns.some((c) => c.id === defaultCampaignId)
+      defaultCampaignId && latest.some((c) => c.id === defaultCampaignId)
         ? defaultCampaignId
-        : campaigns[0]?.id || '';
+        : latest[0]?.id || '';
     setCampaignId(preferredId);
     setDescription('');
     setAmount('');
@@ -52,7 +57,12 @@ export function RecordExpenseModal({
 
     const timer = setTimeout(() => descRef.current?.focus(), 50);
     return () => clearTimeout(timer);
-  }, [isOpen, campaigns, defaultCampaignId]);
+  }, [isOpen, defaultCampaignId]);
+
+  // If the campaign list was still loading when the form opened, pick the first one once it arrives.
+  useEffect(() => {
+    if (isOpen && !campaignId && campaigns[0]) setCampaignId(campaigns[0].id);
+  }, [isOpen, campaigns, campaignId]);
 
   if (!isOpen) return null;
 

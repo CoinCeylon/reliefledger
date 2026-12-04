@@ -1,6 +1,7 @@
 import { HandCoins, Plus, ArrowLeft } from 'lucide-react';
 import type { Campaign, DonationRecord } from '../types/disasterFund';
 import { formatLKR } from '../utils/formatters';
+import { AnchorCell, useRecordAnchors } from '../components/AnchorButton';
 
 interface DonationsPageProps {
   donations: DonationRecord[];
@@ -16,6 +17,7 @@ export function DonationsPage({
   onReturnToOverview,
 }: DonationsPageProps) {
   const totalDonationsLkr = donations.reduce((sum, d) => sum + d.amount, 0);
+  const { anchors, addAnchor } = useRecordAnchors('donation', donations.map((d) => d.id));
 
   return (
     <div className="space-y-6">
@@ -109,6 +111,7 @@ export function DonationsPage({
                   <th scope="col" className="pb-2.5 px-3 font-medium">Reference</th>
                   <th scope="col" className="pb-2.5 px-3 font-medium">Type</th>
                   <th scope="col" className="pb-2.5 px-3 font-medium">Date</th>
+                  <th scope="col" className="pb-2.5 px-3 font-medium">Cardano</th>
                   <th scope="col" className="pb-2.5 pl-3 text-right font-medium">Amount</th>
                 </tr>
               </thead>
@@ -127,6 +130,14 @@ export function DonationsPage({
                       </span>
                     </td>
                     <td className="py-3 px-3 text-xs text-slate-500">{d.createdAt}</td>
+                    <td className="py-3 px-3">
+                      <AnchorCell
+                        recordType="donation"
+                        recordId={d.id}
+                        anchor={anchors[d.id]}
+                        onAnchored={addAnchor}
+                      />
+                    </td>
                     <td className="py-3 pl-3 text-right font-mono text-sm font-bold text-emerald-800 tabular-nums">
                       {formatLKR(d.amount)}
                     </td>
