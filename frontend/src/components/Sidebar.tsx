@@ -26,7 +26,7 @@ export const SIDEBAR_NAV_ITEMS: NavItem[] = [
   { id: 'donations', label: 'Donations', group: 'Operations', icon: HandCoins, isMvpActive: true },
   { id: 'expenses', label: 'Expenses', group: 'Operations', icon: Receipt, isMvpActive: true },
   { id: 'distributions', label: 'Distributions', group: 'Operations', icon: PackageCheck, isMvpActive: true },
-  { id: 'beneficiaries', label: 'Beneficiaries', group: 'Governance', icon: ShieldCheck },
+  { id: 'beneficiaries', label: 'Beneficiaries', group: 'Governance', icon: ShieldCheck, isMvpActive: true },
   { id: 'reports', label: 'Reports', group: 'Governance', icon: FileBarChart2 },
   { id: 'settings', label: 'Settings', group: 'Governance', icon: Settings },
 ];

@@ -23,6 +23,7 @@ import { CampaignsPage } from './pages/CampaignsPage';
 import { DonationsPage } from './pages/DonationsPage';
 import { ExpensesPage } from './pages/ExpensesPage';
 import { DistributionsPage } from './pages/DistributionsPage';
+import { BeneficiariesPanel } from './components/BeneficiariesPanel';
 import { PortalNavbar } from './components/portal/PortalNavbar';
 import { PortalFooter } from './components/portal/PortalFooter';
 import { PortalHomePage } from './pages/portal/PortalHomePage';
@@ -1021,6 +1022,16 @@ export default function App() {
                 }}
                 onReturnToOverview={() => setActiveSection('overview')}
               />
+                        ) : activeSection === 'beneficiaries' ? (
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-lg font-semibold text-[#0B1F3A]">Beneficiaries</h2>
+                  <p className="text-xs text-slate-500">
+                    Register beneficiaries privately on the Midnight blockchain. Only an anonymous fingerprint is stored.
+                  </p>
+                </div>
+                <BeneficiariesPanel campaigns={campaigns.map((c) => ({ id: c.id, label: c.name }))} />
+              </div>
             ) : (
               <ModulePlaceholder
                 moduleConfig={PLACEHOLDER_MODULES[activeSection]}
@@ -1036,7 +1047,7 @@ export default function App() {
               DisasterFund · {orgProfile.name} · Supabase PostgreSQL Backend
             </span>
             <span>
-              UniHack 2026 · Cardano &amp; Midnight integrations scheduled for Phase 3
+              UniHack 2026 · Cardano &amp; Midnight testnet integrations
             </span>
           </div>
         </footer>

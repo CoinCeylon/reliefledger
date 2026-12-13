@@ -3,10 +3,11 @@ import { WebSocket } from 'ws';
 import { createHash, randomBytes } from 'node:crypto';
 import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
 import { ContractState, type ContractAddress } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
-import { type EnvironmentConfiguration } from '@midnightntwrk/testkit-js';
+import { type EnvironmentConfiguration, waitForFunds } from '@midnightntwrk/testkit-js';
 import pino from 'pino';
 
 import { getConfig } from '../config.js';
+import { loadEnvFile, resolveSecret } from '../env.js';
 import { type MidnightWalletProvider, syncWallet, buildWallet } from '../wallet.js';
 import { buildProviders, type EligibilityProviders } from '../providers.js';
 import { compiledEligibility, ledger, pureCircuits, zkConfigPath } from '../../contracts/index.js';
@@ -17,10 +18,11 @@ globalThis.WebSocket = WebSocket;
 
 process.on('unhandledRejection', (reason) => console.error('UNHANDLED REJECTION:', reason));
 
-// Local network only: the pre-funded test wallet used by Midnight's own example.
-const LOCAL_SEED = '0000000000000000000000000000000000000000000000000000000000000001';
+const network = process.env['MIDNIGHT_NETWORK'] ?? 'local';
+loadEnvFile(network);
+const isRemote = network !== 'local';
 const PRIVATE_STATE_ID = 'DisasterFundEligibilityState';
-const TEST_TIMEOUT = 10 * 60_000;
+const TEST_TIMEOUT = (isRemote ? 30 : 10) * 60_000;
 
 const logger = pino({ level: process.env['LOG_LEVEL'] ?? 'info', transport: { target: 'pino-pretty' } });
 
@@ -28,7 +30,7 @@ const secret32 = () => new Uint8Array(randomBytes(32));
 // A campaign UUID becomes a 32-byte id by hashing it.
 const campaignId = (uuid: string) => new Uint8Array(createHash('sha256').update(uuid).digest());
 
-describe('DisasterFund private eligibility (local network)', () => {
+describe(`DisasterFund private eligibility (${network})`, () => {
   let wallet: MidnightWalletProvider;
   let providers: EligibilityProviders;
   let contractAddress: ContractAddress;
@@ -75,12 +77,16 @@ describe('DisasterFund private eligibility (local network)', () => {
       faucet: config.faucet,
       proofServer: config.proofServer,
     };
-    wallet = await buildWallet(logger, envConfig, { kind: 'seed', value: LOCAL_SEED });
+    wallet = await buildWallet(logger, envConfig, resolveSecret(network));
     await wallet.start(false);
-    await syncWallet(logger, wallet.wallet, 10 * 60_000);
+    await syncWallet(logger, wallet.wallet, (isRemote ? 60 : 10) * 60_000);
+    if (isRemote) {
+      const nightBalance = await waitForFunds(wallet.wallet, envConfig, false, wallet.unshieldedKeystore);
+      logger.info(`Wallet NIGHT balance on '${network}': ${nightBalance}`);
+    }
     providers = buildProviders(wallet, zkConfigPath, config);
     logger.info('Providers ready.');
-  }, 15 * 60_000);
+  }, (isRemote ? 90 : 15) * 60_000);
 
   afterAll(async () => {
     if (wallet) await wallet.stop();
