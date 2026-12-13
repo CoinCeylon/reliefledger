@@ -121,12 +121,49 @@ export interface PublicDonationSummary {
   createdAt: string;
 }
 
+export interface PublicProcurementItem {
+  id: string;
+  itemName: string;
+  category: string;
+  unit: string;
+  purchasedQuantity: number;
+  unitPrice: number;
+  totalCost: number;
+  distributedQuantity: number;
+  remainingQuantity: number;
+  remainingValue: number;
+}
+
+export interface PublicApprovedInvoice {
+  id: string;
+  documentType: string;
+  filename: string;
+  publicRedactedPath: string | null;
+  publicSha256: string | null;
+  approvedAt: string | null;
+}
+
+export interface PublicAccountabilitySummary {
+  procurementExpenditure: number;
+  nonProcurementExpenditure: number;
+  distributedAidValue: number;
+  remainingInventoryValue: number;
+  registeredCredentials: number;
+  confirmedClaims: number;
+  recordedHandoffs: number;
+  acknowledgedHandoffs: number;
+  reportedDiscrepancies: number;
+}
+
 export interface PublicCampaignDetail {
   campaign: PublicCampaign;
   approvedEvidence: PublicEvidenceItem[];
   publicDistributions: PublicDistributionUpdate[];
   recentDonations: PublicDonationSummary[];
   reportAnchors?: ReportAnchorRecord[];
+  procurementItems?: PublicProcurementItem[];
+  approvedInvoices?: PublicApprovedInvoice[];
+  accountabilitySummary?: PublicAccountabilitySummary;
 }
 
 export interface PublicSimulatedDonationResponse {

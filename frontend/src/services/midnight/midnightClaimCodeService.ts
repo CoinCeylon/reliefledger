@@ -135,10 +135,63 @@ export function classifyClaimAidError(
  * Staff only: registers one anonymous beneficiary commitment on Midnight Preview (`1bbdd860...`)
  * and returns a one-time claim code for private handoff.
  */
+export interface BeneficiaryEntitlementPreview {
+  campaignId: string;
+  campaignName: string;
+  organizationName: string;
+  commitmentId: string;
+  registrationStatus: string;
+  claimStatus: 'unclaimed' | 'claimed' | 'fulfilled';
+  claimTxId: string | null;
+  distributionId: string | null;
+  entitlementId: string | null;
+  entitlementStatus: string;
+  packageName: string;
+  items: Array<{
+    inventoryItemId?: string;
+    itemName: string;
+    unit: string;
+    quantity: number;
+    unitCost?: number;
+    lineValue?: number;
+  }>;
+  collectionLocation: string | null;
+  collectionInstructions: string | null;
+  collectionPeriod: string | null;
+  handoff: {
+    distributionId: string;
+    description: string;
+    quantity: number;
+    distributionDate: string;
+    evidenceReference: string | null;
+    discrepancyReason: string | null;
+    items: Array<{
+      itemName: string;
+      unit: string;
+      assignedQuantity: number;
+      deliveredQuantity: number;
+    }>;
+  } | null;
+  acknowledgement: {
+    id: string;
+    outcome: 'acknowledged' | 'discrepancy_reported';
+    receivedItems: Array<{
+      itemName: string;
+      unit: string;
+      assignedQuantity: number;
+      deliveredQuantity: number;
+      receivedQuantity: number;
+    }>;
+    privateNote: string | null;
+    createdAt: string;
+  } | null;
+}
+
 export async function registerAnonymousBeneficiary(
   campaignId: string,
   label?: string,
   fetchFn: typeof fetch = fetch,
+  entitlementId?: string,
 ): Promise<{ data: RegisteredBeneficiary | null; error: string | null }> {
   if (!isSupabaseConfigured || !supabase) {
     return { data: null, error: 'Sign in to an organization workspace to register beneficiaries.' };
@@ -156,7 +209,11 @@ export async function registerAnonymousBeneficiary(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ campaignId, label: label?.trim() || undefined }),
+      body: JSON.stringify({
+        campaignId,
+        label: label?.trim() || undefined,
+        entitlementId: entitlementId || undefined,
+      }),
     });
     const body = (await response.json().catch(() => ({}))) as {
       id?: string;
@@ -188,6 +245,79 @@ export async function registerAnonymousBeneficiary(
       error:
         'Could not reach the Midnight beneficiary service. Ensure the local/configured Midnight service is running.',
     };
+  }
+}
+
+export async function previewBeneficiaryEntitlement(
+  campaignId: string,
+  claimCode: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ data: BeneficiaryEntitlementPreview | null; error: string | null }> {
+  const check = validateClaimCodeInput(campaignId, claimCode);
+  if (!check.valid) {
+    return { data: null, error: check.error || 'Enter a valid 64-character claim code.' };
+  }
+  try {
+    const response = await fetchFn(`${MIDNIGHT_API_URL}/entitlement/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ campaignId: campaignId.trim(), claimCode: claimCode.trim() }),
+    });
+    const body = (await response.json().catch(() => ({}))) as BeneficiaryEntitlementPreview & {
+      error?: string;
+    };
+    if (!response.ok) {
+      return { data: null, error: body.error || `Could not load entitlement (${response.status}).` };
+    }
+    return { data: body, error: null };
+  } catch {
+    return { data: null, error: 'Midnight beneficiary service is temporarily unavailable.' };
+  }
+}
+
+export async function submitBeneficiaryAcknowledgement(
+  input: {
+    campaignId: string;
+    claimCode: string;
+    outcome: 'acknowledged' | 'discrepancy_reported';
+    receivedItems: Array<{
+      itemName: string;
+      unit: string;
+      assignedQuantity: number;
+      deliveredQuantity: number;
+      receivedQuantity: number;
+    }>;
+    privateNote?: string;
+  },
+  fetchFn: typeof fetch = fetch,
+): Promise<{ ok: boolean; idempotent?: boolean; error: string | null }> {
+  const check = validateClaimCodeInput(input.campaignId, input.claimCode);
+  if (!check.valid) {
+    return { ok: false, error: check.error || 'Invalid claim code.' };
+  }
+  try {
+    const response = await fetchFn(`${MIDNIGHT_API_URL}/entitlement/acknowledge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        campaignId: input.campaignId.trim(),
+        claimCode: input.claimCode.trim(),
+        outcome: input.outcome,
+        receivedItems: input.receivedItems,
+        privateNote: input.privateNote?.trim() || undefined,
+      }),
+    });
+    const body = (await response.json().catch(() => ({}))) as {
+      ok?: boolean;
+      idempotent?: boolean;
+      error?: string;
+    };
+    if (!response.ok || !body.ok) {
+      return { ok: false, error: body.error || `Could not submit acknowledgement (${response.status}).` };
+    }
+    return { ok: true, idempotent: body.idempotent, error: null };
+  } catch {
+    return { ok: false, error: 'Midnight beneficiary service is temporarily unavailable.' };
   }
 }
 

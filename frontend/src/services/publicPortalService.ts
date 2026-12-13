@@ -231,6 +231,43 @@ export async function fetchPublicCampaignDetail(campaignId: string): Promise<{
         reportAnchors: Array.isArray(data.report_anchors)
           ? data.report_anchors.map(mapDbReportAnchorRow)
           : [],
+        procurementItems: Array.isArray(data.procurement_items)
+          ? data.procurement_items.map((p: any) => ({
+              id: p.id,
+              itemName: p.item_name,
+              category: p.category,
+              unit: p.unit,
+              purchasedQuantity: Number(p.purchased_quantity) || 0,
+              unitPrice: Number(p.unit_price) || 0,
+              totalCost: Number(p.total_cost) || 0,
+              distributedQuantity: Number(p.distributed_quantity) || 0,
+              remainingQuantity: Number(p.remaining_quantity) || 0,
+              remainingValue: Number(p.remaining_value) || 0,
+            }))
+          : [],
+        approvedInvoices: Array.isArray(data.approved_invoices)
+          ? data.approved_invoices.map((d: any) => ({
+              id: d.id,
+              documentType: d.document_type,
+              filename: d.filename,
+              publicRedactedPath: d.public_redacted_path ?? null,
+              publicSha256: d.public_sha256 ?? null,
+              approvedAt: d.approved_at ? formatPublicDate(d.approved_at) : null,
+            }))
+          : [],
+        accountabilitySummary: data.accountability_summary
+          ? {
+              procurementExpenditure: Number(data.accountability_summary.procurement_expenditure) || 0,
+              nonProcurementExpenditure: Number(data.accountability_summary.non_procurement_expenditure) || 0,
+              distributedAidValue: Number(data.accountability_summary.distributed_aid_value) || 0,
+              remainingInventoryValue: Number(data.accountability_summary.remaining_inventory_value) || 0,
+              registeredCredentials: Number(data.accountability_summary.registered_credentials) || 0,
+              confirmedClaims: Number(data.accountability_summary.confirmed_claims) || 0,
+              recordedHandoffs: Number(data.accountability_summary.recorded_handoffs) || 0,
+              acknowledgedHandoffs: Number(data.accountability_summary.acknowledged_handoffs) || 0,
+              reportedDiscrepancies: Number(data.accountability_summary.reported_discrepancies) || 0,
+            }
+          : undefined,
       },
       error: null,
     };
