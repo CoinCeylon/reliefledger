@@ -31,6 +31,8 @@ import { navigateTo } from '../../utils/router';
 import { CampaignImage } from '../../components/portal/CampaignImage';
 import { PublicDonationPanel } from '../../components/portal/PublicDonationPanel';
 import { CardanoVerificationPanel } from '../../components/portal/CardanoVerificationPanel';
+import { ClaimAidPanel } from '../../components/portal/ClaimAidPanel';
+import { MidnightPrivacyPanel } from '../../components/portal/MidnightPrivacyPanel';
 
 interface PortalCampaignDetailPageProps {
   campaignId: string;
@@ -508,7 +510,7 @@ export function PortalCampaignDetailPage({
                     Blockchain Verification &amp; Privacy
                   </h2>
                   <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                    Records anchored on Cardano have their SHA-256 fingerprint stored on the public Preprod testnet. Press Verify to re-check a record against the blockchain. No personal details are ever stored on-chain. Midnight zero-knowledge beneficiary privacy proofs are the next milestone.
+                    Records anchored on Cardano have their SHA-256 fingerprint stored on the public Preprod testnet. Press Verify to re-check a record against the blockchain. No personal details are ever stored on-chain. Beneficiary aid claims are checked on the Midnight testnet with zero-knowledge proofs, so the blockchain never shows who claimed.
                   </p>
                 </div>
 
@@ -536,6 +538,10 @@ export function PortalCampaignDetailPage({
                     Records anchored on Cardano
                   </h3>
                   <CardanoVerificationPanel campaignId={campaign.id} />
+                  <div className="mt-4 space-y-4">
+                    <MidnightPrivacyPanel />
+                    <ClaimAidPanel campaignId={campaign.id} />
+                  </div>
                 </div>
               </div>
             </div>

@@ -10,10 +10,16 @@
     "compile": "compact compile contracts/eligibility.compact contracts/managed/eligibility",
     "test": "NODE_OPTIONS='--experimental-vm-modules' vitest run",
     "test:local": "MIDNIGHT_NETWORK=local yarn test",
+    "test:preview": "MIDNIGHT_NETWORK=preview yarn test",
+    "new-wallet:preview": "MIDNIGHT_NETWORK=preview vite-node scripts/new-testnet-wallet.ts",
+    "deploy:preview": "MIDNIGHT_NETWORK=preview vite-node scripts/deploy.ts",
+    "proof:up": "docker compose up -d --wait proof-server",
+    "proof:down": "docker compose stop proof-server",
     "env:up": "docker compose up -d --wait",
     "env:down": "docker compose down",
     "wait:dust": "vite-node scripts/wait-for-dust.ts",
-    "validate": "yarn env:up && yarn wait:dust && yarn test:local; status=$?; yarn env:down; exit $status"
+    "validate": "yarn env:up && yarn wait:dust && yarn test:local; status=$?; yarn env:down; exit $status",
+    "serve:preview": "MIDNIGHT_NETWORK=preview vite-node src/service/server.ts"
   },
   "dependencies": {
     "@midnightntwrk/midnight-js-contracts": "6.0.0",
