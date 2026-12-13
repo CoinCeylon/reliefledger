@@ -35,7 +35,8 @@ export class DurableMidnightReservationStore {
   constructor(private readonly cfg: SupabaseReservationRest) {}
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<{ status: number; data: T }> {
-    const res = await fetch(`${this.cfg.url}/rest/v1/${path}`, {
+    const root = this.cfg.url.trim().replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
+    const res = await fetch(`${root}/rest/v1/${path}`, {
       ...init,
       headers: {
         apikey: this.cfg.serviceKey,
