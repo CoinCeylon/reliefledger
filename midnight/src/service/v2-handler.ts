@@ -21,10 +21,13 @@ export interface V2ServiceDeps {
     serviceInsert: (table: string, row: Record<string, unknown>) => Promise<{ id: string } & Record<string, unknown>>;
     servicePatch: (table: string, id: string, patch: Record<string, unknown>) => Promise<unknown>;
     findCommitmentByHash?: (campaignId: string, commitmentHex: string) => Promise<{ id: string; claim_status?: string | null; status?: string | null } | null>;
-    getCommitmentById?: (id: string) => Promise<{ id: string; campaign_id: string; organization_id: string; claim_status?: string | null; distribution_id?: string | null } | null>;
+    getCommitmentById?: (id: string) => Promise<{ id: string; campaign_id: string; organization_id: string; claim_status?: string | null; distribution_id?: string | null; contract_version?: string | null; claim_tx_id?: string | null } | null>;
+    linkClaimToExistingDistribution?: (commitmentId: string, distributionId: string) => Promise<{ ok: boolean; status?: number; error?: string; distributionId?: string; claimStatus?: string }>;
   };
   rateLimitMax?: number;
+  authRateLimitMax?: number;
   rateLimitWindowMs?: number;
+  trustProxy?: boolean;
 }
 
 export const campaignHash = (uuid: string): Uint8Array =>
@@ -76,18 +79,38 @@ function sanitizeErrorMessage(msg: string): string {
 
 export function createV2ServiceHandler(deps: V2ServiceDeps) {
   const hits = new Map<string, number[]>();
-  const maxHits = deps.rateLimitMax ?? 6;
+  const maxClaimHits = deps.rateLimitMax ?? 6;
+  const maxAuthHits = deps.authRateLimitMax ?? 20;
   const windowMs = deps.rateLimitWindowMs ?? 60_000;
+  const MAX_TRACKED_KEYS = 5_000;
 
-  function isRateLimited(ip: string): boolean {
+  function getClientIp(req: http.IncomingMessage): string {
+    if (deps.trustProxy) {
+      const fwd = req.headers['x-forwarded-for'];
+      const first = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(',')[0]?.trim();
+      if (first) return first;
+    }
+    return req.socket?.remoteAddress ?? 'unknown';
+  }
+
+  function isRateLimited(bucket: 'claim' | 'auth', req: http.IncomingMessage): boolean {
     const now = Date.now();
-    const recent = (hits.get(ip) ?? []).filter((t) => now - t < windowMs);
+    const key = `${bucket}:${getClientIp(req)}`;
+    if (hits.size > MAX_TRACKED_KEYS) {
+      for (const [k, ts] of hits) {
+        if (!ts.some((t) => now - t < windowMs)) hits.delete(k);
+      }
+      if (hits.size > MAX_TRACKED_KEYS) hits.clear();
+    }
+    const limit = bucket === 'claim' ? maxClaimHits : maxAuthHits;
+    const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
     recent.push(now);
-    hits.set(ip, recent);
-    return recent.length > maxHits;
+    hits.set(key, recent);
+    return recent.length > limit;
   }
 
   async function handleRegister(req: http.IncomingMessage, res: http.ServerResponse) {
+    if (isRateLimited('auth', req)) return sendJson(res, 429, { error: 'Too many requests. Wait a minute.' });
     const auth = req.headers.authorization ?? '';
     const jwt = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
     if (!jwt) return sendJson(res, 401, { error: 'Sign in first.' });
@@ -97,6 +120,9 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
     const label = body.label;
     if (typeof campaignId !== 'string' || !isUuid(campaignId)) {
       return sendJson(res, 400, { error: 'campaignId must be a UUID.' });
+    }
+    if (typeof label === 'string' && /@|\d{9,}/.test(label)) {
+      return sendJson(res, 400, { error: 'Optional reference must not contain email addresses, phone numbers, or national IDs.' });
     }
 
     const campaign = await deps.rest.serviceGetCampaign(campaignId);
@@ -124,7 +150,7 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
       organization_id: campaign.organization_id,
       campaign_id: campaignId,
       commitment,
-      label: typeof label === 'string' ? label.slice(0, 80) : null,
+      label: typeof label === 'string' && label.trim() ? label.trim().slice(0, 40) : null,
       status: 'pending',
       contract_version: 'v2',
       contract_address: deps.contractAddress,
@@ -155,8 +181,7 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
   }
 
   async function handleClaim(req: http.IncomingMessage, res: http.ServerResponse) {
-    const ip = req.socket?.remoteAddress ?? 'unknown';
-    if (isRateLimited(ip)) return sendJson(res, 429, { error: 'Too many attempts. Wait a minute.' });
+    if (isRateLimited('claim', req)) return sendJson(res, 429, { error: 'Too many attempts. Wait a minute.' });
 
     const body = await readJsonBody(req);
     const campaignId = body.campaignId;
@@ -226,6 +251,7 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
   }
 
   async function handleFulfillClaim(req: http.IncomingMessage, res: http.ServerResponse) {
+    if (isRateLimited('auth', req)) return sendJson(res, 429, { error: 'Too many requests. Wait a minute.' });
     const auth = req.headers.authorization ?? '';
     const jwt = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
     if (!jwt) return sendJson(res, 401, { error: 'Sign in first.' });
@@ -251,8 +277,28 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
       return sendJson(res, 403, { error: 'Only members of this organisation can link distributions.' });
     }
 
+    if (row.contract_version && row.contract_version !== 'v2') {
+      return sendJson(res, 400, { error: 'Only v2 claims can be fulfilled via this endpoint.' });
+    }
+
+    if (row.claim_status === 'fulfilled' && row.distribution_id === distributionId) {
+      return sendJson(res, 200, { ok: true, commitmentId, distributionId, claimStatus: 'fulfilled' });
+    }
+
     if (row.distribution_id && row.distribution_id !== distributionId) {
       return sendJson(res, 409, { error: 'This claim is already linked to a different distribution.' });
+    }
+
+    if (row.claim_status !== 'claimed') {
+      return sendJson(res, 409, { error: 'Only confirmed claimed credentials can be fulfilled.' });
+    }
+
+    if (deps.rest.linkClaimToExistingDistribution) {
+      const rpcRes = await deps.rest.linkClaimToExistingDistribution(commitmentId, distributionId);
+      if (!rpcRes.ok) {
+        return sendJson(res, rpcRes.status ?? 409, { error: rpcRes.error || 'Could not link distribution.' });
+      }
+      return sendJson(res, 200, { ok: true, commitmentId, distributionId, claimStatus: 'fulfilled' });
     }
 
     await deps.rest.servicePatch('beneficiary_commitments', commitmentId, {

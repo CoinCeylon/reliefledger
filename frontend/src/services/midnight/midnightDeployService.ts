@@ -382,7 +382,7 @@ export async function submitEligibilityClaimOnPreview(params: {
   const compiledContract = getCompiledEligibilityContract();
 
   const organizerSecret = await sha256Bytes32(
-    params.organizerSecretSeed || 'synthetic-ngo-organizer-secret-01',
+    params.organizerSecretSeed || '',
   );
   const policyId = await sha256Bytes32(params.policyLabel);
   const secret = await sha256Bytes32(params.syntheticBeneficiaryId);

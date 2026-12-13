@@ -46,7 +46,7 @@ export function AuthModal({
           );
         } else if (error.toLowerCase().includes('email not confirmed')) {
           setErrorMessage(
-            'Your email address has not been confirmed yet. Check your inbox for the Supabase confirmation link, or disable "Confirm email" in Supabase Authentication settings.'
+            'Your email address has not been confirmed yet. Check your inbox for the confirmation link before signing in.'
           );
         } else {
           setErrorMessage(error);
@@ -85,7 +85,7 @@ export function AuthModal({
       if (requiresConfirmation) {
         setLoading(false);
         setSuccessNotice(
-          'Registration successful! Please check your email inbox to confirm your account (or disable email confirmation in your Supabase dashboard for instant login).'
+          'Registration successful! Please check your email inbox to confirm your account before signing in.'
         );
       } else if (user) {
         try {
@@ -279,7 +279,7 @@ export function AuthModal({
             Transparent Relief. Protected People. · Organisation Portal
           </p>
           <p className="mt-2.5 text-xs text-slate-600 leading-relaxed">
-            Private NGO financial records and relief campaigns are protected by Supabase Authentication and Row Level Security. Sign in or create an organisation account to continue.
+            Private organisation financial records and relief campaigns are restricted to authenticated members. Sign in or create an organisation account to continue.
           </p>
         </div>
         {authCard}

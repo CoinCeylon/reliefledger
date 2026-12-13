@@ -38,6 +38,10 @@ function mapPublicCampaign(row: any): PublicCampaign {
     distributionProgress: Number(row.distribution_progress) || 0,
     reportedUnitsDistributed: Number(row.reported_units_distributed) || 0,
     donationCount: row.donation_count !== undefined ? Number(row.donation_count) : undefined,
+    verifiedClaimCount:
+      row.verified_claim_count !== undefined ? Number(row.verified_claim_count) : undefined,
+    fulfilledClaimCount:
+      row.fulfilled_claim_count !== undefined ? Number(row.fulfilled_claim_count) : undefined,
     status: row.status || 'Active',
     startDate: row.start_date ? formatPublicDate(row.start_date) : null,
     endDate: row.end_date ? formatPublicDate(row.end_date) : null,

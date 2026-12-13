@@ -32,10 +32,12 @@ import {
 } from './midnightPublicVerification';
 import {
   computeBeneficiariesSummary,
+  computeClaimCodeOverviewStats,
   filterEligibilityClaimDistributions,
 } from './beneficiariesAnalytics';
 import {
   classifyClaimAidError,
+  DEFAULT_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
   fetchMidnightClaimContractStats,
   linkClaimToDistribution,
   MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS,
@@ -775,4 +777,101 @@ test('Public claim-code service (1bbdd860...) validates input, handles duplicate
   const linkRes = await linkClaimToDistribution('cmt-1', 'dist-1', offlineFetch);
   assert.equal(linkRes.ok, false);
   assert.ok(linkRes.error && linkRes.error.length > 0);
+});
+
+test('Unified Beneficiaries overview stats separate registered, claimed, awaiting handoff, and fulfilled', () => {
+  const stats = computeClaimCodeOverviewStats([
+    {
+      id: '1',
+      organizationId: 'org-1',
+      campaignId: 'camp-1',
+      commitment: 'a'.repeat(64),
+      label: 'HH-1',
+      status: 'registered',
+      txId: 'tx-1',
+      createdAt: '2026-12-13T00:00:00Z',
+      claimStatus: 'unclaimed',
+    },
+    {
+      id: '2',
+      organizationId: 'org-1',
+      campaignId: 'camp-1',
+      commitment: 'b'.repeat(64),
+      label: 'HH-2',
+      status: 'registered',
+      txId: 'tx-2',
+      createdAt: '2026-12-13T00:00:00Z',
+      claimStatus: 'claimed',
+    },
+    {
+      id: '3',
+      organizationId: 'org-1',
+      campaignId: 'camp-1',
+      commitment: 'c'.repeat(64),
+      label: 'HH-3',
+      status: 'registered',
+      txId: 'tx-3',
+      createdAt: '2026-12-13T00:00:00Z',
+      claimStatus: 'fulfilled',
+      distributionId: 'dist-3',
+    },
+    {
+      id: '4',
+      organizationId: 'org-1',
+      campaignId: 'camp-1',
+      commitment: 'd'.repeat(64),
+      label: 'HH-4',
+      status: 'failed',
+      txId: null,
+      createdAt: '2026-12-13T00:00:00Z',
+      claimStatus: 'unclaimed',
+    },
+  ]);
+
+  assert.equal(stats.registeredCredentials, 3);
+  assert.equal(stats.confirmedClaims, 2);
+  assert.equal(stats.awaitingHandoff, 1);
+  assert.equal(stats.completedHandoffs, 1);
+});
+
+test('F-04 contract registry recognizes default v2 (4c33e685...) and rejects unknown contracts', async () => {
+  assert.equal(
+    MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
+    DEFAULT_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
+  );
+  const trusted = getTrustedMidnightClaimCodeContracts();
+  assert.ok(trusted.includes(DEFAULT_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS));
+  assert.ok(trusted.includes(MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS));
+
+  const v2TxId = '007e0a62d5432db8fa635066324d304ee2acc6b3dd1cacfa6d1c3c55b929569f4b';
+  const v2Indexer = (async () =>
+    new Response(
+      JSON.stringify({
+        data: {
+          transactions: [
+            {
+              id: 212674,
+              hash: 'f1'.repeat(32),
+              block: { height: 527370, hash: '0b'.repeat(32), timestamp: 1797185082000 },
+              contractActions: [
+                {
+                  __typename: 'ContractCall',
+                  address: DEFAULT_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
+                  entryPoint: 'claimAid',
+                },
+              ],
+              transactionResult: { status: 'SUCCESS' },
+            },
+          ],
+        },
+      }),
+      { status: 200 },
+    )) as unknown as typeof fetch;
+
+  const verifiedV2 = await verifyMidnightProofOnPreview(v2TxId, {
+    protocol: 'claim-code',
+    fetchFn: v2Indexer,
+  });
+  assert.equal(verifiedV2.state, 'confirmed');
+  assert.equal(verifiedV2.contractAddress, DEFAULT_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS);
 });

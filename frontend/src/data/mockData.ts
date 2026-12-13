@@ -1,6 +1,9 @@
 import type {
   ActivityRecord,
   Campaign,
+  DistributionRecord,
+  DonationRecord,
+  ExpenseRecord,
   NavSectionId,
   NotificationItem,
   OrganisationProfile,
@@ -111,153 +114,83 @@ export const INITIAL_ACTIVITIES: ActivityRecord[] = [
   },
 ];
 
-export const SAMPLE_NOTIFICATIONS: NotificationItem[] = [
+export const INITIAL_DONATIONS: DonationRecord[] = [
   {
-    id: 'notif-1',
-    title: 'Demo environment active',
-    detail:
-      'All financial totals and campaign activities shown in this MVP are fictional demonstration figures.',
-    timestamp: 'Just now',
-    category: 'Demo record',
-    unread: true,
+    id: 'don-demo-1',
+    campaignId: 'cmp-flood-central',
+    campaignName: 'Flood Relief – Central Province',
+    amount: 1100000,
+    currency: 'LKR',
+    donationReference: 'DEMO-CSR-2026-01',
+    donationType: 'Simulated',
+    createdAt: '2026-11-12T09:15:00Z',
   },
   {
-    id: 'notif-2',
-    title: 'Emergency Food Assistance at 72% distribution',
-    detail:
-      '25 food packages were logged in the latest sample aid distribution.',
-    timestamp: 'Yesterday',
-    category: 'Sample alert',
-    unread: true,
+    id: 'don-demo-2',
+    campaignId: 'cmp-food-northern',
+    campaignName: 'Emergency Food Assistance',
+    amount: 650000,
+    currency: 'LKR',
+    donationReference: 'DEMO-PUB-2026-02',
+    donationType: 'Simulated',
+    createdAt: '2026-11-18T11:30:00Z',
   },
   {
-    id: 'notif-3',
-    title: 'Blockchain services in planned phase',
-    detail:
-      'Cardano transparency anchoring and Midnight privacy proofs will be connected in Phase 2.',
-    timestamp: '24 Nov 2026',
-    category: 'Demo record',
-    unread: false,
+    id: 'don-demo-3',
+    campaignId: 'cmp-medical-eastern',
+    campaignName: 'Essential Medical Supplies',
+    amount: 700000,
+    currency: 'LKR',
+    donationReference: 'DEMO-GRANT-2026-03',
+    donationType: 'Simulated',
+    createdAt: '2026-11-24T14:00:00Z',
   },
 ];
 
-export interface PlaceholderModuleConfig {
-  id: Exclude<NavSectionId, 'overview'>;
-  title: string;
-  subtitle: string;
-  phaseLabel: string;
-  summary: string;
-  plannedCapabilities: string[];
-  architectureNote: string;
-}
+export const INITIAL_EXPENSES: ExpenseRecord[] = [
+  {
+    id: 'exp-demo-1',
+    campaignId: 'cmp-flood-central',
+    campaignName: 'Flood Relief – Central Province',
+    description: 'Emergency shelter tarpaulins and drinking water procurement',
+    amount: 450000,
+    category: 'Shelter & Water',
+    evidenceReference: 'INV-DEMO-101',
+    createdAt: '2026-11-14T10:00:00Z',
+  },
+  {
+    id: 'exp-demo-2',
+    campaignId: 'cmp-food-northern',
+    campaignName: 'Emergency Food Assistance',
+    description: 'Staple food packs and logistics invoice',
+    amount: 400000,
+    category: 'Food & Logistics',
+    evidenceReference: 'INV-DEMO-102',
+    createdAt: '2026-11-20T16:40:00Z',
+  },
+  {
+    id: 'exp-demo-3',
+    campaignId: 'cmp-medical-eastern',
+    campaignName: 'Essential Medical Supplies',
+    description: 'First-aid kits and water purification tablets',
+    amount: 275000,
+    category: 'Medical Supplies',
+    evidenceReference: 'INV-DEMO-103',
+    createdAt: '2026-11-25T13:20:00Z',
+  },
+];
 
-export const PLACEHOLDER_MODULES: Record<
-  Exclude<NavSectionId, 'overview'>,
-  PlaceholderModuleConfig
-> = {
-  campaigns: {
-    id: 'campaigns',
-    title: 'Campaigns',
-    subtitle: 'Full campaign lifecycle management and public transparency links',
-    phaseLabel: 'Planned module · Not yet implemented',
-    summary:
-      'In this first MVP milestone, active campaigns can be created, searched, and inspected directly from the Overview dashboard. A dedicated campaign management directory with status workflows and evidence attachments will be built in the next phase.',
-    plannedCapabilities: [
-      'Filter and manage Draft, Active, Paused, and Completed relief campaigns.',
-      'Attach campaign budgets, operational milestones, and regional relief plans.',
-      'Generate a public transparency view URL backed by Cardano campaign references.',
-    ],
-    architectureNote:
-      'Future Cardano integration: public campaign IDs and milestone hashes will be recorded via src/services/cardanoService.ts after backend validation.',
+export const INITIAL_DISTRIBUTIONS: DistributionRecord[] = [
+  {
+    id: 'dist-demo-1',
+    campaignId: 'cmp-food-northern',
+    campaignName: 'Emergency Food Assistance',
+    description: 'Dry-ration family food packs distributed at community hub',
+    quantity: 25,
+    distributionDate: '2026-11-21',
+    evidenceReference: 'DIST-DEMO-001',
+    createdAt: '2026-11-21T14:10:00Z',
   },
-  donations: {
-    id: 'donations',
-    title: 'Donations',
-    subtitle: 'Simulated donation ledger and donor receipt tracking',
-    phaseLabel: 'Planned module · Not yet implemented',
-    summary:
-      'This module will allow administrators to log simulated donations against specific campaigns and publish verifiable inflow totals without processing real money during the hackathon prototype.',
-    plannedCapabilities: [
-      'Record simulated donations with source category, LKR amount, and campaign allocation.',
-      'Generate transparent inflow summaries per campaign for public reporting.',
-      'Anchor donation event hashes to Cardano testnet for donor verification.',
-    ],
-    architectureNote:
-      'No real payments are processed in the hackathon MVP. Donation events will follow: Form -> Backend validation -> Database -> Cardano reference.',
-  },
-  expenses: {
-    id: 'expenses',
-    title: 'Expenses',
-    subtitle: 'Relief expenditure logging and invoice evidence hashes',
-    phaseLabel: 'Planned module · Not yet implemented',
-    summary:
-      'The Expenses workspace will record relief procurement, logistics, and vendor disbursements alongside hashed supporting documents so donors can see where every rupee goes.',
-    plannedCapabilities: [
-      'Record campaign expenses by category (food, medical, shelter, logistics).',
-      'Attach supporting receipts and compute SHA-256 evidence hashes.',
-      'Automatically update campaign spent totals and available balances.',
-    ],
-    architectureNote:
-      'Future Cardano integration: only document hashes and expense summaries will be anchored publicly; raw private vendor or beneficiary data stays off-chain.',
-  },
-  distributions: {
-    id: 'distributions',
-    title: 'Distributions',
-    subtitle: 'Field aid dispatch milestones and delivery tracking',
-    phaseLabel: 'Planned module · Not yet implemented',
-    summary:
-      'Track physical aid packages (food parcels, medical kits, shelter supplies) delivered to affected communities while keeping distribution progress clearly separate from financial spending.',
-    plannedCapabilities: [
-      'Log aid distribution batches by item type, package count, and district hub.',
-      'Update campaign distribution progress independently from funding progress.',
-      'Record distribution milestone summaries with clear transparency disclaimers.',
-    ],
-    architectureNote:
-      'Transparency principle: blockchain records represent submitted organisation evidence, not independently verified physical deliveries.',
-  },
-  beneficiaries: {
-    id: 'beneficiaries',
-    title: 'Beneficiaries',
-    subtitle: 'Privacy-preserving eligibility verification and duplicate-claim prevention',
-    phaseLabel: 'Planned module · Privacy-by-design phase',
-    summary:
-      'Protecting vulnerable people is core to DisasterFund. Beneficiary identities will never be published on a public blockchain or exposed in donor dashboards.',
-    plannedCapabilities: [
-      'Register fictional beneficiary eligibility records privately in protected storage.',
-      'Verify eligibility using Midnight zero-knowledge proofs without revealing personal details.',
-      'Enforce campaign-specific duplicate-claim prevention anonymously.',
-    ],
-    architectureNote:
-      'Strict privacy rule: beneficiary names, phone numbers, addresses, and private documents must NEVER be written to Cardano. Midnight proof integration is reserved for src/services/midnightService.ts.',
-  },
-  reports: {
-    id: 'reports',
-    title: 'Reports',
-    subtitle: 'Public transparency pages and donor accountability exports',
-    phaseLabel: 'Planned module · Not yet implemented',
-    summary:
-      'Generate donor-ready public campaign reports showing funds received, expenses, remaining balance, distribution progress, and verifiable testnet references.',
-    plannedCapabilities: [
-      'Preview and publish public transparency pages for each relief campaign.',
-      'Export reconciled financial statements in LKR for NGO boards and CSR partners.',
-      'Display Cardano transaction links alongside clear verification scope notes.',
-    ],
-    architectureNote:
-      'Public reports will display aggregated counts and financial totals only, preserving complete beneficiary anonymity.',
-  },
-  settings: {
-    id: 'settings',
-    title: 'Settings',
-    subtitle: 'Organisation profile, team permissions, and network configuration',
-    phaseLabel: 'Planned module · Not yet implemented',
-    summary:
-      'Configure Hope Relief Foundation workspace preferences, role-based access controls, and future testnet service endpoints managed through the backend.',
-    plannedCapabilities: [
-      'Manage organisation profile details and administrator roles.',
-      'Review privacy and transparency disclosure defaults.',
-      'Inspect backend connection status for Cardano testnet and Midnight proof services.',
-    ],
-    architectureNote:
-      'Security rule: private keys, wallet seed phrases, and signing credentials will never be stored or entered in frontend code.',
-  },
-};
+];
+
+export const SAMPLE_NOTIFICATIONS: NotificationItem[] = [];

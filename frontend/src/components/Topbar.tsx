@@ -209,31 +209,37 @@ export function Topbar({
                 )}
               </div>
 
-              <ul className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
-                {notifications.map((item) => (
-                  <li
-                    key={item.id}
-                    className={`px-4 py-3 transition-colors ${
-                      item.unread ? 'bg-emerald-50/40' : 'bg-white'
-                    }`}
-                  >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <p className="text-[13px] font-semibold text-slate-900">
-                        {item.title}
+              {notifications.length === 0 ? (
+                <p className="px-4 py-6 text-center text-xs text-slate-500">
+                  No new notifications.
+                </p>
+              ) : (
+                <ul className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
+                  {notifications.map((item) => (
+                    <li
+                      key={item.id}
+                      className={`px-4 py-3 transition-colors ${
+                        item.unread ? 'bg-emerald-50/40' : 'bg-white'
+                      }`}
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="text-[13px] font-semibold text-slate-900">
+                          {item.title}
+                        </p>
+                        <span className="shrink-0 text-[11px] text-slate-400">
+                          {item.timestamp}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                        {item.detail}
                       </p>
-                      <span className="shrink-0 text-[11px] text-slate-400">
-                        {item.timestamp}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                      {item.detail}
-                    </p>
-                    <p className="mt-1.5 text-[11px] text-slate-400">
-                      {item.category}
-                    </p>
-                  </li>
-                ))}
-              </ul>
+                      <p className="mt-1.5 text-[11px] text-slate-400">
+                        {item.category}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
         </div>

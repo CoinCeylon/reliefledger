@@ -5,25 +5,16 @@ import {
   Edit3,
   HandCoins,
   HeartHandshake,
-  Lock,
   MapPin,
   PackageCheck,
   Plus,
   Receipt,
   Search,
-  ShieldCheck,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import type { Campaign, CampaignStatus } from '../types/disasterFund';
-import {
-  clearPendingPolicyReconciliation,
-  DEFAULT_MIDNIGHT_PREVIEW_CONTRACT_ADDRESS,
-  getPendingPolicyReconciliation,
-  type PendingMidnightPolicyReconciliation,
-} from '../services/midnight/midnightReconciliationService';
-import { runCampaignPolicyRegistrationWorkflow } from '../services/midnight/midnightWorkflowService';
 import {
   calculateCampaignRemaining,
   calculateFundingProgress,
@@ -86,12 +77,6 @@ export function CampaignsPage({
   const [editImageUrl, setEditImageUrl] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
-  const [policyZoneCode, setPolicyZoneCode] = useState('zone-kandy-04');
-  const [policyMaxTier, setPolicyMaxTier] = useState('2');
-  const [registeringPolicy, setRegisteringPolicy] = useState(false);
-  const [policyStatusMsg, setPolicyStatusMsg] = useState<string | null>(null);
-  const [pendingPolicySync, setPendingPolicySync] =
-    useState<PendingMidnightPolicyReconciliation | null>(null);
   const [seeding, setSeeding] = useState(false);
 
   const filtered = useMemo(() => {
@@ -121,75 +106,7 @@ export function CampaignsPage({
     setEditPublished(Boolean(campaign.isPublished));
     setEditImageUrl(campaign.imageUrl ?? null);
     setEditError(null);
-    setPolicyZoneCode('zone-kandy-04');
-    setPolicyMaxTier('2');
-    setRegisteringPolicy(false);
-    setPolicyStatusMsg(null);
-    setPendingPolicySync(getPendingPolicyReconciliation(campaign.id));
     setSavingEdit(false);
-  };
-
-  const handleRegisterCampaignPolicy = async () => {
-    if (!editingCampaign || registeringPolicy) return;
-    setEditError(null);
-    setPolicyStatusMsg(null);
-    setRegisteringPolicy(true);
-    try {
-      const res = await runCampaignPolicyRegistrationWorkflow({
-        campaignId: editingCampaign.id,
-        existingPolicyId: editingCampaign.midnightPolicyId,
-        contractAddress: DEFAULT_MIDNIGHT_PREVIEW_CONTRACT_ADDRESS,
-        approvedZoneLabel: policyZoneCode,
-        maxTier: Number(policyMaxTier) || 2,
-        persistPolicyToDb: async (policyLabel) => {
-          await onUpdateCampaign(editingCampaign.id, { midnightPolicyId: policyLabel });
-        },
-        onStageChange: (msg) => setPolicyStatusMsg(msg),
-      });
-
-      if (res.persisted) {
-        setEditingCampaign({ ...editingCampaign, midnightPolicyId: res.policyLabel });
-        setPendingPolicySync(null);
-        setPolicyStatusMsg(
-          `Policy "${res.policyLabel}" registered on Midnight Preview (tx ${res.txId.slice(0, 14)}...) and saved to Supabase.`,
-        );
-      } else {
-        setPendingPolicySync(getPendingPolicyReconciliation(editingCampaign.id));
-        setEditError(
-          `Midnight Preview confirmed policy tx ${res.txId.slice(0, 14)}..., but saving to Supabase failed: ${res.dbError}. Click "Sync Confirmed Policy to Database" below.`,
-        );
-      }
-    } catch (err) {
-      setEditError(err instanceof Error ? err.message : 'Policy registration failed.');
-    } finally {
-      setRegisteringPolicy(false);
-    }
-  };
-
-  const handleSyncPendingPolicy = async () => {
-    if (!editingCampaign || !pendingPolicySync) return;
-    setEditError(null);
-    setRegisteringPolicy(true);
-    try {
-      await onUpdateCampaign(editingCampaign.id, {
-        midnightPolicyId: pendingPolicySync.policyLabel,
-      });
-      clearPendingPolicyReconciliation(editingCampaign.id);
-      setEditingCampaign({
-        ...editingCampaign,
-        midnightPolicyId: pendingPolicySync.policyLabel,
-      });
-      setPendingPolicySync(null);
-      setPolicyStatusMsg(
-        `Synced confirmed policy "${pendingPolicySync.policyLabel}" to Supabase.`,
-      );
-    } catch (err) {
-      setEditError(
-        err instanceof Error ? err.message : 'Failed to sync confirmed Midnight policy.',
-      );
-    } finally {
-      setRegisteringPolicy(false);
-    }
   };
 
   const handleSaveEdit = async (e: FormEvent) => {
@@ -663,99 +580,6 @@ export function CampaignsPage({
                 campaignName={editName}
                 onChange={setEditImageUrl}
               />
-
-              <div className="rounded-xl border border-slate-200 bg-[#F8F9FA] p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#0B1F3A] flex items-center gap-1.5">
-                    <Lock className="h-3.5 w-3.5" aria-hidden={true} />
-                    <span>Midnight Preview Eligibility Policy</span>
-                  </span>
-                  {editingCampaign.midnightPolicyId ? (
-                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 border border-emerald-200">
-                      Registered
-                    </span>
-                  ) : (
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                      Not Registered
-                    </span>
-                  )}
-                </div>
-
-                {editingCampaign.midnightPolicyId ? (
-                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 text-[11px] text-emerald-950 space-y-1">
-                    <p className="font-semibold flex items-center gap-1.5">
-                      <ShieldCheck className="h-3.5 w-3.5 text-emerald-700 shrink-0" aria-hidden={true} />
-                      <span>Policy locked to this campaign (duplicate registration blocked)</span>
-                    </p>
-                    <code className="block font-mono text-[11px] text-emerald-900 break-all">
-                      {editingCampaign.midnightPolicyId}
-                    </code>
-                  </div>
-                ) : pendingPolicySync ? (
-                  <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-[11px] text-amber-950 space-y-2">
-                    <p className="font-semibold">
-                      On-chain policy tx {pendingPolicySync.txId.slice(0, 14)}... confirmed, awaiting database save:
-                    </p>
-                    <code className="block font-mono break-all">
-                      {pendingPolicySync.policyLabel}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={handleSyncPendingPolicy}
-                      disabled={registeringPolicy}
-                      className="rounded-lg bg-[#0B3B2E] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#082C22] disabled:opacity-50"
-                    >
-                      {registeringPolicy ? 'Syncing...' : 'Sync Confirmed Policy to Database'}
-                    </button>
-                  </div>
-                ) : (
-                  <div className="space-y-2 text-xs">
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-[11px] font-medium text-slate-600">
-                          Approved Zone Code
-                        </label>
-                        <input
-                          type="text"
-                          value={policyZoneCode}
-                          onChange={(e) => setPolicyZoneCode(e.target.value)}
-                          className="mt-0.5 block w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-slate-600">
-                          Max Eligibility Tier
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={10}
-                          value={policyMaxTier}
-                          onChange={(e) => setPolicyMaxTier(e.target.value)}
-                          className="mt-0.5 block w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs"
-                        />
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleRegisterCampaignPolicy}
-                      disabled={registeringPolicy}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0B1F3A] px-3 text-xs font-semibold text-white hover:bg-[#132C4E] disabled:opacity-50"
-                    >
-                      <Lock className="h-3.5 w-3.5" aria-hidden={true} />
-                      <span>
-                        {registeringPolicy
-                          ? 'Registering on Midnight Preview...'
-                          : 'Register Midnight Policy on Preview'}
-                      </span>
-                    </button>
-                  </div>
-                )}
-
-                {policyStatusMsg && (
-                  <p className="text-[11px] font-medium text-[#0B3B2E]">{policyStatusMsg}</p>
-                )}
-              </div>
 
               <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-[#F8F9FA] p-3 cursor-pointer">
                 <input

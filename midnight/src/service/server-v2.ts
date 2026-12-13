@@ -127,7 +127,7 @@ async function findCommitmentByHash(campaignId: string, commitmentHex: string) {
 async function getCommitmentById(id: string) {
   const url = `${supaRoot}/rest/v1/beneficiary_commitments?id=eq.${encodeURIComponent(
     id,
-  )}&select=id,campaign_id,organization_id,claim_status,distribution_id&limit=1`;
+  )}&select=id,campaign_id,organization_id,claim_status,distribution_id,contract_version,claim_tx_id&limit=1`;
   const r = await fetch(url, {
     headers: { apikey: supa.serviceKey, Authorization: `Bearer ${supa.serviceKey}` },
   });
@@ -138,8 +138,36 @@ async function getCommitmentById(id: string) {
     organization_id: string;
     claim_status?: string | null;
     distribution_id?: string | null;
+    contract_version?: string | null;
+    claim_tx_id?: string | null;
   }>;
   return rows[0] ?? null;
+}
+
+async function linkClaimToExistingDistribution(commitmentId: string, distributionId: string) {
+  const url = `${supaRoot}/rest/v1/rpc/link_claim_to_existing_distribution`;
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: {
+      apikey: supa.serviceKey,
+      Authorization: `Bearer ${supa.serviceKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      p_commitment_id: commitmentId,
+      p_distribution_id: distributionId,
+    }),
+  });
+  if (!r.ok) {
+    return { ok: false, status: r.status, error: 'Database fulfillment check failed.' };
+  }
+  return (await r.json()) as {
+    ok: boolean;
+    status?: number;
+    error?: string;
+    distributionId?: string;
+    claimStatus?: string;
+  };
 }
 
 const handler = createV2ServiceHandler({
@@ -182,10 +210,12 @@ const handler = createV2ServiceHandler({
     return txIdOf(result);
   },
   readCounts,
+  trustProxy: process.env['TRUST_PROXY'] === 'true',
   rest: {
     ...rest,
     findCommitmentByHash,
     getCommitmentById,
+    linkClaimToExistingDistribution,
   },
 });
 

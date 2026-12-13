@@ -1,14 +1,57 @@
 import { DEFAULT_MIDNIGHT_PREVIEW_CONTRACT_ADDRESS } from './midnightReconciliationService';
 import {
+  DEFAULT_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
   MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS,
   MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
 } from './midnightClaimCodeService';
 
+export interface TrustedMidnightContractEntry {
+  version: 'A' | 'B-v1' | 'B-v2';
+  network: 'preview';
+  address: string;
+  protocolKind: 'policy-claim' | 'claim-code';
+  allowedEntryPoints: string[];
+  status: 'active' | 'historical';
+}
+
+export const TRUSTED_MIDNIGHT_CONTRACT_REGISTRY: TrustedMidnightContractEntry[] = [
+  {
+    version: 'B-v2',
+    network: 'preview',
+    address: (
+      MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS ||
+      DEFAULT_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS
+    ).toLowerCase(),
+    protocolKind: 'claim-code',
+    allowedEntryPoints: ['claimAid'],
+    status: 'active',
+  },
+  {
+    version: 'B-v1',
+    network: 'preview',
+    address: MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS.toLowerCase(),
+    protocolKind: 'claim-code',
+    allowedEntryPoints: ['claimAid'],
+    status: 'historical',
+  },
+  {
+    version: 'A',
+    network: 'preview',
+    address: DEFAULT_MIDNIGHT_PREVIEW_CONTRACT_ADDRESS.toLowerCase(),
+    protocolKind: 'policy-claim',
+    allowedEntryPoints: ['claimAidPackage'],
+    status: 'historical',
+  },
+];
+
 export function getTrustedMidnightClaimCodeContracts(): string[] {
   const list = [MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS.toLowerCase()];
-  if (MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS) {
-    const v2 = MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS.toLowerCase();
-    if (!list.includes(v2)) list.unshift(v2);
+  const v2Addr = (
+    MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS ||
+    DEFAULT_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS
+  ).toLowerCase();
+  if (/^[0-9a-f]{64}$/i.test(v2Addr) && !list.includes(v2Addr)) {
+    list.unshift(v2Addr);
   }
   return list;
 }
