@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  partitionBeneficiaryCommitments,
   resolveDistributionTargetCampaign,
+  resolveLinkedDistribution,
   type BeneficiaryCommitment,
 } from './midnightClaimCodeService';
 
@@ -90,4 +92,70 @@ test('general distribution without a linked claim uses selected campaign or firs
   const defaulted = resolveDistributionTargetCampaign(campaigns, null, '');
   assert.equal(defaulted.isClaimBound, true);
   assert.equal(defaulted.effectiveCampaignId, CAMPAIGN_A.id);
+});
+
+
+test('resolveLinkedDistribution retrieves authoritative distribution quantity (10 units) without inferring from claim count', () => {
+  const fulfilledClaim = makeClaim({
+    id: 'claim-fulfilled-10',
+    campaignId: CAMPAIGN_A.id,
+    claimStatus: 'fulfilled',
+    distributionId: 'dist-rice-10',
+  });
+  const distributions = [
+    {
+      id: 'dist-rice-10',
+      campaignId: CAMPAIGN_A.id,
+      campaignName: 'Kandy Flood',
+      description: 'Rice',
+      quantity: 10,
+      distributionDate: '2026-12-13',
+      evidenceReference: 'DIST-BATCH-10',
+      isPublicEvidence: true,
+      createdAt: '2026-12-13',
+    },
+    {
+      id: 'dist-other-camp',
+      campaignId: CAMPAIGN_B.id,
+      campaignName: 'Pera flooad',
+      description: 'Water',
+      quantity: 20,
+      distributionDate: '2026-12-13',
+      evidenceReference: 'DIST-BATCH-20',
+      isPublicEvidence: false,
+      createdAt: '2026-12-13',
+    },
+  ];
+
+  const linked = resolveLinkedDistribution(fulfilledClaim, distributions);
+  assert.ok(linked);
+  assert.equal(linked.description, 'Rice');
+  assert.equal(linked.quantity, 10);
+  assert.equal(linked.evidenceReference, 'DIST-BATCH-10');
+  assert.equal(linked.isPublicEvidence, true);
+
+  // Cross-campaign mismatch must not link
+  const mismatched = resolveLinkedDistribution(
+    makeClaim({ campaignId: CAMPAIGN_A.id, distributionId: 'dist-other-camp' }),
+    distributions,
+  );
+  assert.equal(mismatched, null);
+});
+
+test('partitionBeneficiaryCommitments isolates unbound legacy claims like synthetic-v2-e2e', () => {
+  const bound = makeClaim({ id: 'bound-1', campaignId: CAMPAIGN_A.id, label: 'kandy-claim' });
+  const unbound = makeClaim({
+    id: 'c0f89510-b780-4fe0-89c4-3e808f96ff86',
+    campaignId: null,
+    label: 'synthetic-v2-e2e',
+  });
+
+  const { boundCommitments, unboundLegacyCommitments } = partitionBeneficiaryCommitments([
+    bound,
+    unbound,
+  ]);
+  assert.equal(boundCommitments.length, 1);
+  assert.equal(boundCommitments[0].id, 'bound-1');
+  assert.equal(unboundLegacyCommitments.length, 1);
+  assert.equal(unboundLegacyCommitments[0].label, 'synthetic-v2-e2e');
 });

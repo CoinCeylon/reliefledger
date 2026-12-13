@@ -480,3 +480,44 @@ export function resolveDistributionTargetCampaign(
     error: null,
   };
 }
+
+/**
+ * Resolves the authoritative linked distribution record for a fulfilled beneficiary commitment.
+ * Never infers quantities from claim counts.
+ */
+export function resolveLinkedDistribution<
+  T extends { id: string; campaignId: string },
+>(commitment: Pick<BeneficiaryCommitment, 'campaignId' | 'distributionId'>, distributions: readonly T[]): T | null {
+  if (!commitment.distributionId) {
+    return null;
+  }
+  const match = distributions.find((d) => d.id === commitment.distributionId) ?? null;
+  if (!match) {
+    return null;
+  }
+  if (commitment.campaignId && match.campaignId !== commitment.campaignId) {
+    return null;
+  }
+  return match;
+}
+
+/**
+ * Separates campaign-bound commitments from unbound legacy records (e.g. `synthetic-v2-e2e` with `campaignId: null`).
+ */
+export function partitionBeneficiaryCommitments(
+  commitments: readonly BeneficiaryCommitment[],
+): {
+  boundCommitments: BeneficiaryCommitment[];
+  unboundLegacyCommitments: BeneficiaryCommitment[];
+} {
+  const boundCommitments: BeneficiaryCommitment[] = [];
+  const unboundLegacyCommitments: BeneficiaryCommitment[] = [];
+  for (const row of commitments) {
+    if (row.campaignId && row.campaignId.trim()) {
+      boundCommitments.push(row);
+    } else {
+      unboundLegacyCommitments.push(row);
+    }
+  }
+  return { boundCommitments, unboundLegacyCommitments };
+}

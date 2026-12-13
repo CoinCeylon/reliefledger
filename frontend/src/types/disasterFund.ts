@@ -165,6 +165,7 @@ export interface DistributionRecord {
   quantity: number;
   distributionDate: string;
   evidenceReference?: string | null;
+  isPublicEvidence?: boolean;
   midnightProofRef?: string | null;
   createdAt: string;
 }

@@ -13,6 +13,7 @@ export function mapDbDistributionToModel(row: any): DistributionRecord {
     quantity: Number(row.quantity) || 0,
     distributionDate: createdDate,
     evidenceReference: row.evidence_reference || null,
+    isPublicEvidence: Boolean(row.is_public_evidence),
     midnightProofRef: row.midnight_proof_ref || null,
     createdAt: createdDate,
   };
@@ -73,6 +74,7 @@ export async function recordDistribution(input: {
     quantity: input.quantity,
     distributionDate: input.distributionDate || 'Today',
     evidenceReference: input.evidenceReference || null,
+    isPublicEvidence: Boolean(input.isPublicEvidence),
     midnightProofRef: input.midnightProofRef || null,
     createdAt: 'Just now',
   };

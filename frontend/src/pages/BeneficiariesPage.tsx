@@ -20,7 +20,9 @@ import {
   fetchBeneficiaryCommitments,
   MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS,
   MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
+  partitionBeneficiaryCommitments,
   registerAnonymousBeneficiary,
+  resolveLinkedDistribution,
   type BeneficiaryCommitment,
   type RegisteredBeneficiary,
 } from '../services/midnight/midnightClaimCodeService';
@@ -80,6 +82,7 @@ export function BeneficiariesPage({
   const [codeCopied, setCodeCopied] = useState(false);
   const [commitments, setCommitments] = useState<BeneficiaryCommitment[]>([]);
   const [commitmentsError, setCommitmentsError] = useState<string | null>(null);
+  const [expandedHandoffId, setExpandedHandoffId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!regCampaignId && campaigns[0]) {
@@ -210,6 +213,11 @@ export function BeneficiariesPage({
         .includes(q);
     });
   }, [commitments, recordSearch, campaigns]);
+
+  const { boundCommitments, unboundLegacyCommitments } = useMemo(
+    () => partitionBeneficiaryCommitments(filteredCommitments),
+    [filteredCommitments],
+  );
 
   const filteredLegacyClaims = useMemo(
     () =>
@@ -559,21 +567,25 @@ export function BeneficiariesPage({
           <p className="text-xs text-red-600">Could not load beneficiary records: {commitmentsError}</p>
         )}
 
-        {!commitmentsError && filteredCommitments.length === 0 && (
+        {!commitmentsError && boundCommitments.length === 0 && unboundLegacyCommitments.length === 0 && (
           <p className="text-xs text-slate-500 py-4 text-center">
             No beneficiary records found for the current filter.
           </p>
         )}
 
-        {filteredCommitments.length > 0 && (
+        {boundCommitments.length > 0 && (
           <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
-            {filteredCommitments.map((row) => {
-              const campaignName = row.campaignId
-                ? campaigns.find((c) => c.id === row.campaignId)?.name || 'Unknown campaign'
-                : 'Unbound legacy claim';
+            {boundCommitments.map((row) => {
+              const campaignName =
+                campaigns.find((c) => c.id === row.campaignId)?.name || 'Unknown campaign';
               const pres = getStatusPresentation(row);
+              const linkedDist =
+                row.claimStatus === 'fulfilled'
+                  ? resolveLinkedDistribution(row, distributions)
+                  : null;
+              const isDetailsOpen = expandedHandoffId === row.id;
               return (
-                <li key={row.id} className="p-3.5 space-y-2 text-xs">
+                <li key={row.id} className="p-3.5 space-y-2.5 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="font-semibold text-slate-900 truncate">
@@ -593,7 +605,6 @@ export function BeneficiariesPage({
                         </span>
                       )}
                       {row.claimStatus === 'claimed' &&
-                        Boolean(row.campaignId) &&
                         row.contractVersion === 'v2' &&
                         Boolean(row.claimTxId) && (
                           <button
@@ -601,19 +612,83 @@ export function BeneficiariesPage({
                             onClick={() => onOpenRecordDistribution(row.campaignId || undefined, row)}
                             className="rounded-lg bg-[#0B3B2E] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#082C22]"
                           >
-                            Record aid handoff
+                            Record Aid Handoff
                           </button>
                         )}
-                      {row.claimStatus === 'claimed' && !row.campaignId && (
-                        <span
-                          title="Historical claim is not bound to a campaign and cannot be fulfilled"
-                          className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800"
+                      {row.claimStatus === 'fulfilled' && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedHandoffId(isDetailsOpen ? null : row.id)}
+                          className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100"
                         >
-                          Unbound claim
-                        </span>
+                          {isDetailsOpen ? 'Hide Aid Handoff Details' : 'View Aid Handoff Details'}
+                        </button>
                       )}
                     </div>
                   </div>
+
+                  {row.claimStatus === 'fulfilled' && (
+                    <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-950">
+                          Aid Received
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setExpandedHandoffId(isDetailsOpen ? null : row.id)}
+                          className="text-[11px] font-semibold text-[#0B3B2E] hover:underline"
+                        >
+                          {isDetailsOpen ? 'Hide Distribution Details' : 'View Distribution Details'}
+                        </button>
+                      </div>
+
+                      {linkedDist ? (
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 text-[11px]">
+                          <div>
+                            <span className="text-slate-500">Item / Package: </span>
+                            <strong className="text-slate-900">{linkedDist.description}</strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-500">Quantity Distributed: </span>
+                            <strong className="font-mono text-slate-900">
+                              {linkedDist.quantity.toLocaleString('en-US')} units
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-500">Distribution Date: </span>
+                            <strong className="text-slate-900">{linkedDist.distributionDate}</strong>
+                          </div>
+                          {linkedDist.evidenceReference && (
+                            <div>
+                              <span className="text-slate-500">Batch / Dispatch Ref: </span>
+                              <span className="font-mono text-slate-800">{linkedDist.evidenceReference}</span>
+                            </div>
+                          )}
+                          <div>
+                            <span className="text-slate-500">Public Transparency: </span>
+                            <span className="font-medium text-slate-800">
+                              {linkedDist.isPublicEvidence ? 'Approved for Public Portal' : 'Internal NGO Record'}
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-slate-600">
+                          Linked distribution record ({row.distributionId || 'pending'}) is syncing.
+                        </p>
+                      )}
+
+                      {isDetailsOpen && linkedDist && (
+                        <div className="mt-2 rounded-lg border border-emerald-200 bg-white p-2.5 text-[11px] text-slate-700 space-y-1 font-mono break-all">
+                          <div>Distribution ID: {linkedDist.id}</div>
+                          <div>Campaign: {linkedDist.campaignName} ({linkedDist.campaignId})</div>
+                          {linkedDist.midnightProofRef && (
+                            <div>Midnight Proof Ref: {linkedDist.midnightProofRef}</div>
+                          )}
+                          <div>Recorded: {linkedDist.createdAt}</div>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <details className="text-[11px] text-slate-600">
                     <summary className="cursor-pointer font-medium text-slate-700 hover:text-[#0B1F3A]">
@@ -633,6 +708,60 @@ export function BeneficiariesPage({
               );
             })}
           </ul>
+        )}
+
+        {unboundLegacyCommitments.length > 0 && (
+          <details className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-4">
+            <summary className="cursor-pointer text-xs font-semibold text-amber-950">
+              Legacy Records ({unboundLegacyCommitments.length}) — Unbound historical claims unavailable for fulfillment
+            </summary>
+            <p className="mt-2 text-[11px] text-amber-900">
+              These historical records do not have an associated campaign and cannot be fulfilled through aid handoff. They are preserved read-only for auditability.
+            </p>
+            <ul className="mt-3 divide-y divide-amber-200/60 rounded-lg border border-amber-200 bg-white">
+              {unboundLegacyCommitments.map((row) => {
+                const pres = getStatusPresentation(row);
+                return (
+                  <li key={row.id} className="p-3 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 truncate">
+                          {row.label || `Credential ${row.commitment.slice(0, 12)}...`}
+                        </p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Unbound legacy claim · Registered {new Date(row.createdAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold border ${pres.claimClass}`}>
+                          {pres.claimLabel}
+                        </span>
+                        <span
+                          title="Historical claim is not bound to a campaign and cannot be fulfilled"
+                          className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800"
+                        >
+                          Unbound — unavailable for fulfillment
+                        </span>
+                      </div>
+                    </div>
+                    <details className="text-[11px] text-slate-600">
+                      <summary className="cursor-pointer font-medium text-slate-700 hover:text-[#0B1F3A]">
+                        Verification details
+                      </summary>
+                      <div className="mt-1.5 space-y-1 rounded-lg border border-slate-200 bg-[#F8F9FA] p-2.5 font-mono break-all">
+                        <div>Commitment: {row.commitment}</div>
+                        {row.txId && <div>Registration Tx: {row.txId}</div>}
+                        {row.claimTxId && <div>Claim Tx: {row.claimTxId}</div>}
+                        <div>
+                          Contract: {row.contractAddress || MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS || MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS}
+                        </div>
+                      </div>
+                    </details>
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
         )}
       </section>
 
