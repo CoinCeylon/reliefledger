@@ -541,3 +541,86 @@ export async function evaluatePublicReportVerification(params: {
     scopeCaveat: REPORT_ANCHOR_SCOPE_CAVEAT,
   };
 }
+
+
+export const REPORT_SCHEMA_VERSION_V2 = 'df-report-v2' as const;
+
+export interface ApprovedPublicReportSnapshotV2 extends ApprovedPublicReportSnapshot {
+  schemaVersion: 'df-report-v1';
+  extendedSchemaVersion: typeof REPORT_SCHEMA_VERSION_V2;
+  accountability: {
+    procurementExpenditure: number;
+    nonProcurementExpenditure: number;
+    distributedAidValue: number;
+    remainingInventoryValue: number;
+    confirmedClaims: number;
+    recordedHandoffs: number;
+    acknowledgedHandoffs: number;
+    reportedDiscrepancies: number;
+  };
+  procurementLineItems: Array<{
+    itemName: string;
+    unit: string;
+    purchasedQuantity: number;
+    unitPrice: number;
+    totalCost: number;
+    distributedQuantity: number;
+    remainingQuantity: number;
+  }>;
+  approvedInvoiceFingerprints: Array<{
+    id: string;
+    documentType: string;
+    publicSha256: string;
+  }>;
+}
+
+/**
+ * Backward-compatible df-report-v2 snapshot builder extending df-report-v1 with
+ * procurement items, approved invoice SHA-256 fingerprints, inventory valuations, and
+ * aggregate acknowledgement/discrepancy counts. Preserves df-report-v1 untouched.
+ */
+export function buildApprovedPublicReportSnapshotV2(
+  source: ReportAnchorSourceInput,
+  reportVersion: number,
+  extensions: {
+    accountability: ApprovedPublicReportSnapshotV2['accountability'];
+    procurementLineItems: ApprovedPublicReportSnapshotV2['procurementLineItems'];
+    approvedInvoiceFingerprints: ApprovedPublicReportSnapshotV2['approvedInvoiceFingerprints'];
+  },
+): ApprovedPublicReportSnapshotV2 {
+  const base = buildApprovedPublicReportSnapshot(source, reportVersion);
+  assertNoPrivateOrPiiFields(extensions, 'extensions');
+
+  return {
+    ...base,
+    extendedSchemaVersion: REPORT_SCHEMA_VERSION_V2,
+    accountability: {
+      procurementExpenditure: roundTwoDecimals(extensions.accountability.procurementExpenditure),
+      nonProcurementExpenditure: roundTwoDecimals(extensions.accountability.nonProcurementExpenditure),
+      distributedAidValue: roundTwoDecimals(extensions.accountability.distributedAidValue),
+      remainingInventoryValue: roundTwoDecimals(extensions.accountability.remainingInventoryValue),
+      confirmedClaims: Math.max(0, Math.trunc(extensions.accountability.confirmedClaims)),
+      recordedHandoffs: Math.max(0, Math.trunc(extensions.accountability.recordedHandoffs)),
+      acknowledgedHandoffs: Math.max(0, Math.trunc(extensions.accountability.acknowledgedHandoffs)),
+      reportedDiscrepancies: Math.max(0, Math.trunc(extensions.accountability.reportedDiscrepancies)),
+    },
+    procurementLineItems: [...extensions.procurementLineItems]
+      .map((item) => ({
+        itemName: item.itemName.trim(),
+        unit: item.unit.trim(),
+        purchasedQuantity: roundTwoDecimals(item.purchasedQuantity),
+        unitPrice: roundTwoDecimals(item.unitPrice),
+        totalCost: roundTwoDecimals(item.totalCost),
+        distributedQuantity: roundTwoDecimals(item.distributedQuantity),
+        remainingQuantity: roundTwoDecimals(item.remainingQuantity),
+      }))
+      .sort((a, b) => compareCodeUnits(a.itemName, b.itemName) || compareCodeUnits(a.unit, b.unit)),
+    approvedInvoiceFingerprints: [...extensions.approvedInvoiceFingerprints]
+      .map((inv) => ({
+        id: inv.id.trim().toLowerCase(),
+        documentType: inv.documentType.trim(),
+        publicSha256: inv.publicSha256.trim().toLowerCase(),
+      }))
+      .sort((a, b) => compareCodeUnits(a.id, b.id)),
+  };
+}

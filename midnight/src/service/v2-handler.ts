@@ -23,6 +23,17 @@ export interface V2ServiceDeps {
     findCommitmentByHash?: (campaignId: string, commitmentHex: string) => Promise<{ id: string; claim_status?: string | null; status?: string | null } | null>;
     getCommitmentById?: (id: string) => Promise<{ id: string; campaign_id: string; organization_id: string; claim_status?: string | null; distribution_id?: string | null; contract_version?: string | null; claim_tx_id?: string | null } | null>;
     linkClaimToExistingDistribution?: (commitmentId: string, distributionId: string) => Promise<{ ok: boolean; status?: number; error?: string; distributionId?: string; claimStatus?: string }>;
+    linkEntitlementToCommitment?: (entitlementId: string, commitmentId: string, commitmentHex: string, campaignId: string) => Promise<void>;
+    updateEntitlementStatusByCommitment?: (commitmentId: string, status: string) => Promise<void>;
+    getEntitlementPreviewByCommitment?: (campaignId: string, commitmentHex: string) => Promise<Record<string, unknown> | null>;
+    submitBeneficiaryAcknowledgement?: (input: {
+      entitlementId: string;
+      distributionId: string;
+      campaignId: string;
+      outcome: 'acknowledged' | 'discrepancy_reported';
+      receivedItems: unknown[];
+      privateNote?: string | null;
+    }) => Promise<{ ok: boolean; idempotent?: boolean; acknowledgement?: Record<string, unknown>; error?: string }>;
   };
   rateLimitMax?: number;
   authRateLimitMax?: number;
@@ -118,8 +129,12 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
     const body = await readJsonBody(req);
     const campaignId = body.campaignId;
     const label = body.label;
+    const entitlementId = body.entitlementId;
     if (typeof campaignId !== 'string' || !isUuid(campaignId)) {
       return sendJson(res, 400, { error: 'campaignId must be a UUID.' });
+    }
+    if (entitlementId !== undefined && entitlementId !== null && (typeof entitlementId !== 'string' || !isUuid(entitlementId))) {
+      return sendJson(res, 400, { error: 'entitlementId must be a UUID.' });
     }
     if (typeof label === 'string' && /@|\d{9,}/.test(label)) {
       return sendJson(res, 400, { error: 'Optional reference must not contain email addresses, phone numbers, or national IDs.' });
@@ -165,6 +180,9 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
         status: 'registered',
         tx_id: txId,
       });
+      if (typeof entitlementId === 'string' && deps.rest.linkEntitlementToCommitment) {
+        await deps.rest.linkEntitlementToCommitment(entitlementId, row.id, commitment, campaignId);
+      }
       return sendJson(res, 201, {
         id: row.id,
         claimCode: formatClaimCode(toHex(secret)),
@@ -226,6 +244,9 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
               claim_tx_id: txId,
             })
             .catch(() => undefined);
+          if (deps.rest.updateEntitlementStatusByCommitment) {
+            await deps.rest.updateEntitlementStatusByCommitment(match.id, 'claim_confirmed').catch(() => undefined);
+          }
         }
       }
       return sendJson(res, 201, {
@@ -309,6 +330,82 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
     return sendJson(res, 200, { ok: true, commitmentId, distributionId, claimStatus: 'fulfilled' });
   }
 
+  async function handleEntitlementPreview(req: http.IncomingMessage, res: http.ServerResponse) {
+    if (isRateLimited('claim', req)) return sendJson(res, 429, { error: 'Too many attempts. Wait a minute.' });
+    const body = await readJsonBody(req);
+    const campaignId = body.campaignId;
+    const claimCode = body.claimCode;
+    if (typeof campaignId !== 'string' || !isUuid(campaignId)) {
+      return sendJson(res, 400, { error: 'campaignId must be a UUID.' });
+    }
+    const secret = parseClaimCode(claimCode);
+    if (!secret) {
+      return sendJson(res, 400, { error: 'The claim code must be 64 hex characters (dashes allowed).' });
+    }
+    const campaign = await deps.rest.serviceGetCampaign(campaignId);
+    if (!campaign || campaign.is_published !== true) {
+      return sendJson(res, 404, { error: 'Campaign not found.' });
+    }
+    if (!deps.rest.getEntitlementPreviewByCommitment) {
+      return sendJson(res, 501, { error: 'Entitlement preview is not configured.' });
+    }
+    const commitmentHex = deps.computeCommitmentHex(secret, campaignHash(campaignId));
+    const preview = await deps.rest.getEntitlementPreviewByCommitment(campaignId, commitmentHex);
+    if (!preview) {
+      return sendJson(res, 404, { error: 'No entitlement found for this claim code on this campaign.' });
+    }
+    return sendJson(res, 200, preview);
+  }
+
+  async function handleEntitlementAcknowledge(req: http.IncomingMessage, res: http.ServerResponse) {
+    if (isRateLimited('claim', req)) return sendJson(res, 429, { error: 'Too many attempts. Wait a minute.' });
+    const body = await readJsonBody(req);
+    const campaignId = body.campaignId;
+    const claimCode = body.claimCode;
+    const outcome = body.outcome;
+    const receivedItems = Array.isArray(body.receivedItems) ? body.receivedItems : [];
+    const privateNote = typeof body.privateNote === 'string' ? body.privateNote.trim().slice(0, 400) : null;
+
+    if (typeof campaignId !== 'string' || !isUuid(campaignId)) {
+      return sendJson(res, 400, { error: 'campaignId must be a UUID.' });
+    }
+    const secret = parseClaimCode(claimCode);
+    if (!secret) {
+      return sendJson(res, 400, { error: 'The claim code must be 64 hex characters (dashes allowed).' });
+    }
+    if (outcome !== 'acknowledged' && outcome !== 'discrepancy_reported') {
+      return sendJson(res, 400, { error: 'outcome must be acknowledged or discrepancy_reported.' });
+    }
+    if (!deps.rest.getEntitlementPreviewByCommitment || !deps.rest.submitBeneficiaryAcknowledgement) {
+      return sendJson(res, 501, { error: 'Receipt acknowledgement is not configured.' });
+    }
+
+    const commitmentHex = deps.computeCommitmentHex(secret, campaignHash(campaignId));
+    const preview = await deps.rest.getEntitlementPreviewByCommitment(campaignId, commitmentHex);
+    if (!preview) {
+      return sendJson(res, 404, { error: 'No entitlement found for this claim code.' });
+    }
+    if (preview.claimStatus !== 'fulfilled' || typeof preview.distributionId !== 'string') {
+      return sendJson(res, 409, { error: 'Aid handoff must be recorded by the NGO before receipt acknowledgement.' });
+    }
+    if (typeof preview.entitlementId !== 'string') {
+      return sendJson(res, 409, { error: 'No itemized entitlement is attached to this distribution.' });
+    }
+
+    const result = await deps.rest.submitBeneficiaryAcknowledgement({
+      entitlementId: preview.entitlementId,
+      distributionId: preview.distributionId,
+      campaignId,
+      outcome,
+      receivedItems,
+      privateNote,
+    });
+    if (!result.ok) {
+      return sendJson(res, 409, { error: result.error || 'Could not record acknowledgement.' });
+    }
+    return sendJson(res, result.idempotent ? 200 : 201, result);
+  }
+
   return async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
     const origin = req.headers.origin;
     if (origin && deps.allowedOrigins.includes(origin)) {
@@ -344,6 +441,12 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
       }
       if (req.method === 'POST' && path === '/register') return await handleRegister(req, res);
       if (req.method === 'POST' && path === '/claim') return await handleClaim(req, res);
+      if (req.method === 'POST' && path === '/entitlement/preview') {
+        return await handleEntitlementPreview(req, res);
+      }
+      if (req.method === 'POST' && path === '/entitlement/acknowledge') {
+        return await handleEntitlementAcknowledge(req, res);
+      }
       if (req.method === 'POST' && path === '/distributions/from-claim') {
         return await handleFulfillClaim(req, res);
       }

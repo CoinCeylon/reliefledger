@@ -1015,6 +1015,7 @@ export default function App() {
               <ExpensesPage
                 expenses={expenses}
                 campaigns={campaigns}
+                organizationId={currentOrgId}
                 onOpenRecordModal={() => {
                   setQuickCampaignId(undefined);
                   setIsRecordExpenseOpen(true);
@@ -1132,6 +1133,12 @@ export default function App() {
         }}
         campaigns={campaigns}
         defaultCampaignId={quickCampaignId}
+        organizationId={currentOrgId}
+        onProcurementRecorded={async () => {
+          if (currentOrgId) {
+            await refreshLiveWorkspace(currentOrgId);
+          }
+        }}
         onRecordExpense={handleRecordExpense}
       />
 

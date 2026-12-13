@@ -8,6 +8,15 @@ import {
   resolveDistributionTargetCampaign,
   type BeneficiaryCommitment,
 } from '../services/midnight/midnightClaimCodeService';
+import {
+  fetchBeneficiaryEntitlements,
+  fetchCampaignInventory,
+  fulfillInventoryHandoff,
+  roundMoney,
+  type BeneficiaryEntitlementRecord,
+  type InventoryItemRecord,
+} from '../services/accountabilityService';
+import { formatLKR } from '../utils/formatters';
 
 interface RecordDistributionModalProps {
   isOpen: boolean;
@@ -50,6 +59,10 @@ export function RecordDistributionModal({
   const [distributionDate, setDistributionDate] = useState('');
   const [evidenceRef, setEvidenceRef] = useState('');
   const [isPublicEvidence, setIsPublicEvidence] = useState(false);
+  const [entitlement, setEntitlement] = useState<BeneficiaryEntitlementRecord | null>(null);
+  const [inventoryById, setInventoryById] = useState<Record<string, InventoryItemRecord>>({});
+  const [deliveredQtys, setDeliveredQtys] = useState<Record<string, string>>({});
+  const [discrepancyReason, setDiscrepancyReason] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -126,6 +139,37 @@ export function RecordDistributionModal({
     fulfillCommitment ||
     availableClaims.find((c) => c.id === selectedCommitmentId) ||
     null;
+
+  useEffect(() => {
+    if (!isOpen || !activeCommitment?.id || !activeCommitment.campaignId) {
+      setEntitlement(null);
+      return;
+    }
+    let active = true;
+    void Promise.all([
+      fetchBeneficiaryEntitlements(activeCommitment.campaignId),
+      fetchCampaignInventory(activeCommitment.campaignId),
+    ]).then(([entRes, invRes]) => {
+      if (!active) return;
+      const invMap: Record<string, InventoryItemRecord> = {};
+      for (const item of invRes.data) invMap[item.id] = item;
+      setInventoryById(invMap);
+      const match = entRes.data.find((e) => e.commitmentId === activeCommitment.id) ?? null;
+      setEntitlement(match);
+      if (match) {
+        const qtys: Record<string, string> = {};
+        for (const it of match.itemsSnapshot) {
+          qtys[it.inventoryItemId] = String(it.quantity);
+        }
+        setDeliveredQtys(qtys);
+        setDiscrepancyReason('');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, activeCommitment?.id, activeCommitment?.campaignId]);
+
   const targetResolution = resolveDistributionTargetCampaign(
     campaigns,
     activeCommitment,
@@ -133,6 +177,22 @@ export function RecordDistributionModal({
   );
   const effectiveCampaignId = targetResolution.effectiveCampaignId;
   const selectedCampaign = campaigns.find((c) => c.id === effectiveCampaignId);
+
+  const hasEntitlementItems = Boolean(entitlement && entitlement.itemsSnapshot.length > 0);
+  const hasVariance =
+    hasEntitlementItems &&
+    entitlement!.itemsSnapshot.some(
+      (it) => Number(deliveredQtys[it.inventoryItemId] ?? it.quantity) !== it.quantity,
+    );
+  const calculatedProcurementCost = hasEntitlementItems
+    ? roundMoney(
+        entitlement!.itemsSnapshot.reduce(
+          (sum, it) =>
+            sum + (Number(deliveredQtys[it.inventoryItemId] ?? it.quantity) || 0) * it.unitCost,
+          0,
+        ),
+      )
+    : 0;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -146,6 +206,44 @@ export function RecordDistributionModal({
       setErrorMessage('Please select a target campaign.');
       return;
     }
+
+    if (activeCommitment && hasEntitlementItems && entitlement) {
+      if (hasVariance && !discrepancyReason.trim()) {
+        setErrorMessage('Please provide a reason when delivered quantities differ from assigned quantities.');
+        return;
+      }
+      setLoading(true);
+      try {
+        const res = await fulfillInventoryHandoff({
+          commitmentId: activeCommitment.id,
+          deliveredItems: entitlement.itemsSnapshot.map((it) => ({
+            inventoryItemId: it.inventoryItemId,
+            assignedQuantity: it.quantity,
+            deliveredQuantity: Math.max(0, Number(deliveredQtys[it.inventoryItemId] ?? it.quantity) || 0),
+          })),
+          distributionDate: distributionDate || new Date().toISOString().split('T')[0],
+          evidenceReference: evidenceRef.trim() || undefined,
+          isPublicEvidence,
+          discrepancyReason: hasVariance ? discrepancyReason.trim() : undefined,
+        });
+        if (!res.ok) {
+          setLoading(false);
+          setErrorMessage(res.error || 'Could not record inventory-linked aid handoff.');
+          return;
+        }
+        if (onFulfillSuccess) {
+          await onFulfillSuccess();
+        }
+        setLoading(false);
+        onClose();
+        return;
+      } catch (err) {
+        setLoading(false);
+        setErrorMessage((err as Error).message || 'Failed to record inventory handoff.');
+        return;
+      }
+    }
+
     if (!description.trim()) {
       setErrorMessage('Please provide a description of the distributed aid items.');
       return;
@@ -327,53 +425,117 @@ export function RecordDistributionModal({
             </div>
           )}
 
-          <div>
-            <label htmlFor="dist-desc" className="block text-xs font-semibold text-slate-700">
-              Aid Package / Items Distributed <span className="text-red-600">*</span>
-            </label>
-            <input
-              ref={descRef}
-              id="dist-desc"
-              type="text"
-              required
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="e.g., Dry-Ration Family Packs (Rice, Lentils, Oil)"
-              className="mt-1.5 w-full rounded-lg border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0B3B2E] focus:outline-none focus:ring-2 focus:ring-[#0B3B2E]/20"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="dist-qty" className="block text-xs font-semibold text-slate-700">
-                Units Distributed <span className="text-red-600">*</span>
-              </label>
-              <input
-                id="dist-qty"
-                type="number"
-                min="1"
-                step="1"
-                required
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-                placeholder="e.g., 25"
-                className="mt-1.5 w-full rounded-lg border border-slate-200 px-3.5 py-2 text-sm text-slate-900 tabular-nums placeholder:text-slate-400 focus:border-[#0B3B2E] focus:outline-none focus:ring-2 focus:ring-[#0B3B2E]/20"
-              />
+          {hasEntitlementItems && entitlement ? (
+            <div className="rounded-xl border border-slate-200 bg-[#F8F9FA] p-3.5 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#0B1F3A]">
+                  Assigned Entitlement: {entitlement.packageName}
+                </span>
+                <span className="font-mono font-semibold text-[#0B3B2E]">
+                  Cost: {formatLKR(calculatedProcurementCost)}
+                </span>
+              </div>
+              <div className="space-y-2">
+                {entitlement.itemsSnapshot.map((it) => {
+                  const inv = inventoryById[it.inventoryItemId];
+                  return (
+                    <div key={it.inventoryItemId} className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-900">
+                          {it.itemName} (Assigned: {it.quantity} {it.unit})
+                        </span>
+                        {inv && (
+                          <span className="text-[11px] text-slate-500">
+                            Stock: {inv.availableQuantity} avail · {inv.reservedQuantity} reserved
+                          </span>
+                        )}
+                      </div>
+                      <label className="flex items-center justify-between gap-2 text-[11px] text-slate-700">
+                        <span>Actual delivered quantity ({it.unit})</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={deliveredQtys[it.inventoryItemId] ?? String(it.quantity)}
+                          onChange={(e) =>
+                            setDeliveredQtys((prev) => ({
+                              ...prev,
+                              [it.inventoryItemId]: e.target.value,
+                            }))
+                          }
+                          className="w-24 rounded border border-slate-300 px-2 py-1 font-mono text-xs"
+                        />
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
+              {hasVariance && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-amber-900">
+                    Delivery Variance Reason <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={discrepancyReason}
+                    onChange={(e) => setDiscrepancyReason(e.target.value)}
+                    placeholder="Explain why delivered quantity differs from assigned entitlement"
+                    className="mt-1 w-full rounded border border-amber-300 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+              )}
             </div>
+          ) : (
+            <>
+              <div>
+                <label htmlFor="dist-desc" className="block text-xs font-semibold text-slate-700">
+                  Aid Package / Items Distributed <span className="text-red-600">*</span>
+                </label>
+                <input
+                  ref={descRef}
+                  id="dist-desc"
+                  type="text"
+                  required
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="e.g., Dry-Ration Family Packs (Rice, Lentils, Oil)"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0B3B2E] focus:outline-none focus:ring-2 focus:ring-[#0B3B2E]/20"
+                />
+              </div>
 
-            <div>
-              <label htmlFor="dist-date" className="block text-xs font-semibold text-slate-700">
-                Distribution Date
-              </label>
-              <input
-                id="dist-date"
-                type="date"
-                value={distributionDate}
-                onChange={(e) => setDistributionDate(e.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:border-[#0B3B2E] focus:outline-none focus:ring-2 focus:ring-[#0B3B2E]/20"
-              />
-            </div>
-          </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="dist-qty" className="block text-xs font-semibold text-slate-700">
+                    Units Distributed <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    id="dist-qty"
+                    type="number"
+                    min="1"
+                    step="1"
+                    required
+                    value={quantity}
+                    onChange={(e) => setQuantity(e.target.value)}
+                    placeholder="e.g., 25"
+                    className="mt-1.5 w-full rounded-lg border border-slate-200 px-3.5 py-2 text-sm text-slate-900 tabular-nums placeholder:text-slate-400 focus:border-[#0B3B2E] focus:outline-none focus:ring-2 focus:ring-[#0B3B2E]/20"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="dist-date" className="block text-xs font-semibold text-slate-700">
+                    Distribution Date
+                  </label>
+                  <input
+                    id="dist-date"
+                    type="date"
+                    value={distributionDate}
+                    onChange={(e) => setDistributionDate(e.target.value)}
+                    className="mt-1.5 w-full rounded-lg border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:border-[#0B3B2E] focus:outline-none focus:ring-2 focus:ring-[#0B3B2E]/20"
+                  />
+                </div>
+              </div>
+            </>
+          )}
 
           <div>
             <label htmlFor="dist-ref" className="block text-xs font-semibold text-slate-700">

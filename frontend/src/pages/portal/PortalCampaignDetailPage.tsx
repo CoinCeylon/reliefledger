@@ -365,6 +365,111 @@ export function PortalCampaignDetailPage({
                 />
               </div>
             </div>
+
+            {detail.accountabilitySummary && (
+              <div className="mt-5 space-y-4 border-t border-slate-100 pt-5">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
+                  <div className="rounded-lg border border-slate-200/70 bg-[#F8F9FA] p-3">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                      Procurement Spend
+                    </span>
+                    <span className="mt-1 block font-mono font-bold text-[#0B1F3A]">
+                      {formatLKR(detail.accountabilitySummary.procurementExpenditure)}
+                    </span>
+                  </div>
+                  <div className="rounded-lg border border-slate-200/70 bg-[#F8F9FA] p-3">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                      Non-Procurement Spend
+                    </span>
+                    <span className="mt-1 block font-mono font-bold text-[#0B1F3A]">
+                      {formatLKR(detail.accountabilitySummary.nonProcurementExpenditure)}
+                    </span>
+                  </div>
+                  <div className="rounded-lg border border-emerald-200/70 bg-emerald-50/50 p-3">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#0B3B2E]">
+                      Distributed Aid Value
+                    </span>
+                    <span className="mt-1 block font-mono font-bold text-[#0B3B2E]">
+                      {formatLKR(detail.accountabilitySummary.distributedAidValue)}
+                    </span>
+                  </div>
+                  <div className="rounded-lg border border-slate-200/70 bg-[#F8F9FA] p-3">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                      Remaining Inventory Value
+                    </span>
+                    <span className="mt-1 block font-mono font-bold text-[#0B1F3A]">
+                      {formatLKR(detail.accountabilitySummary.remainingInventoryValue)}
+                    </span>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Distributed aid value reflects the procurement cost of supplies handed out and is not double-counted as an additional cash expense.
+                </p>
+
+                {detail.procurementItems && detail.procurementItems.length > 0 && (
+                  <div className="overflow-x-auto rounded-lg border border-slate-200">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-[#F8F9FA] text-[11px] text-slate-500 border-b border-slate-200">
+                        <tr>
+                          <th className="py-2 px-3">Purchased Item</th>
+                          <th className="py-2 px-2 text-right">Purchased</th>
+                          <th className="py-2 px-2 text-right">Unit Price</th>
+                          <th className="py-2 px-2 text-right">Total Cost</th>
+                          <th className="py-2 px-2 text-right">Distributed</th>
+                          <th className="py-2 px-3 text-right">Remaining</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {detail.procurementItems.map((it) => (
+                          <tr key={it.id}>
+                            <td className="py-2 px-3 font-semibold text-slate-900">{it.itemName}</td>
+                            <td className="py-2 px-2 text-right font-mono">{it.purchasedQuantity} {it.unit}</td>
+                            <td className="py-2 px-2 text-right font-mono">{formatLKR(it.unitPrice)}</td>
+                            <td className="py-2 px-2 text-right font-mono font-semibold">{formatLKR(it.totalCost)}</td>
+                            <td className="py-2 px-2 text-right font-mono text-emerald-800">{it.distributedQuantity} {it.unit}</td>
+                            <td className="py-2 px-3 text-right font-mono">{it.remainingQuantity} {it.unit}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {detail.approvedInvoices && detail.approvedInvoices.length > 0 && (
+                  <div className="rounded-lg border border-slate-200 bg-[#F8F9FA] p-3 space-y-1.5 text-xs">
+                    <p className="font-semibold text-[#0B1F3A]">Approved Public Supporting Invoices</p>
+                    <ul className="space-y-1 text-[11px]">
+                      {detail.approvedInvoices.map((inv) => (
+                        <li key={inv.id} className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-medium text-slate-800">{inv.filename}</span>
+                          {inv.publicSha256 && (
+                            <span className="font-mono text-slate-500">
+                              SHA-256: {inv.publicSha256.slice(0, 16)}...
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div className="rounded-lg border border-slate-200 bg-white p-3.5 space-y-2 text-xs">
+                  <p className="font-semibold text-[#0B1F3A]">
+                    Private campaign eligibility claims verified through Midnight. Duplicate claims using the same campaign credential are prevented.
+                  </p>
+                  <div className="flex flex-wrap gap-3 text-[11px] text-slate-700">
+                    <span>Registered credentials: <strong className="font-mono">{detail.accountabilitySummary.registeredCredentials}</strong></span>
+                    <span>Confirmed claims: <strong className="font-mono">{detail.accountabilitySummary.confirmedClaims}</strong></span>
+                    <span>Recorded handoffs: <strong className="font-mono">{detail.accountabilitySummary.recordedHandoffs}</strong></span>
+                    <span>Beneficiary-acknowledged: <strong className="font-mono text-emerald-800">{detail.accountabilitySummary.acknowledgedHandoffs}</strong></span>
+                    <span>Reported discrepancies: <strong className="font-mono text-amber-800">{detail.accountabilitySummary.reportedDiscrepancies}</strong></span>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Credential counts reflect anonymous campaign entitlements, not independently verified unique human headcounts.
+                  </p>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* 3. Aid Distribution */}

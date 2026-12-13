@@ -31,6 +31,20 @@ import {
   type MidnightPublicVerificationResult,
 } from '../services/midnight/midnightPublicVerification';
 import {
+  createAidPackage,
+  fetchAidPackages,
+  fetchBeneficiaryEntitlements,
+  fetchCampaignAcknowledgements,
+  fetchCampaignInventory,
+  releaseUnclaimedEntitlement,
+  reserveEntitlement,
+  roundMoney,
+  type AidPackageRecord,
+  type BeneficiaryAcknowledgementRecord,
+  type BeneficiaryEntitlementRecord,
+  type InventoryItemRecord,
+} from '../services/accountabilityService';
+import {
   computeBeneficiariesSummary,
   computeClaimCodeOverviewStats,
   filterEligibilityClaimDistributions,
@@ -83,6 +97,18 @@ export function BeneficiariesPage({
   const [commitments, setCommitments] = useState<BeneficiaryCommitment[]>([]);
   const [commitmentsError, setCommitmentsError] = useState<string | null>(null);
   const [expandedHandoffId, setExpandedHandoffId] = useState<string | null>(null);
+  const [inventoryItems, setInventoryItems] = useState<InventoryItemRecord[]>([]);
+  const [aidPackages, setAidPackages] = useState<AidPackageRecord[]>([]);
+  const [selectedPackageId, setSelectedPackageId] = useState<string>('');
+  const [entitlements, setEntitlements] = useState<BeneficiaryEntitlementRecord[]>([]);
+  const [acknowledgements, setAcknowledgements] = useState<BeneficiaryAcknowledgementRecord[]>([]);
+  const [showNewPackageForm, setShowNewPackageForm] = useState(false);
+  const [pkgName, setPkgName] = useState('');
+  const [pkgLocation, setPkgLocation] = useState('');
+  const [pkgInstructions, setPkgInstructions] = useState('');
+  const [pkgPeriod, setPkgPeriod] = useState('');
+  const [pkgItemQtys, setPkgItemQtys] = useState<Record<string, string>>({});
+  const [savingPkg, setSavingPkg] = useState(false);
 
   useEffect(() => {
     if (!regCampaignId && campaigns[0]) {
@@ -91,14 +117,89 @@ export function BeneficiariesPage({
   }, [campaigns, regCampaignId]);
 
   const loadCommitments = useCallback(async () => {
-    const res = await fetchBeneficiaryCommitments(selectedCampaignId);
+    const [res, entRes, ackRes] = await Promise.all([
+      fetchBeneficiaryCommitments(selectedCampaignId),
+      fetchBeneficiaryEntitlements(selectedCampaignId),
+      fetchCampaignAcknowledgements(selectedCampaignId),
+    ]);
     setCommitments(res.data);
     setCommitmentsError(res.error);
+    setEntitlements(entRes.data);
+    setAcknowledgements(ackRes.data);
   }, [selectedCampaignId]);
+
+  const loadRegCampaignAssets = useCallback(async () => {
+    if (!regCampaignId) {
+      setInventoryItems([]);
+      setAidPackages([]);
+      return;
+    }
+    const [invRes, pkgRes] = await Promise.all([
+      fetchCampaignInventory(regCampaignId),
+      fetchAidPackages(regCampaignId),
+    ]);
+    setInventoryItems(invRes.data);
+    setAidPackages(pkgRes.data);
+    if (pkgRes.data.length > 0 && !pkgRes.data.some((p) => p.id === selectedPackageId)) {
+      setSelectedPackageId(pkgRes.data[0].id);
+    }
+  }, [regCampaignId, selectedPackageId]);
 
   useEffect(() => {
     void loadCommitments();
   }, [loadCommitments, refreshKey]);
+
+  useEffect(() => {
+    void loadRegCampaignAssets();
+  }, [loadRegCampaignAssets, refreshKey]);
+
+  const handleCreateAidPackage = async () => {
+    if (!regCampaignId || !pkgName.trim()) {
+      setRegError('Enter an aid package name.');
+      return;
+    }
+    const camp = campaigns.find((c) => c.id === regCampaignId);
+    const items = inventoryItems
+      .map((inv) => {
+        const q = Number(pkgItemQtys[inv.id] || 0);
+        if (!Number.isFinite(q) || q <= 0) return null;
+        return {
+          inventoryItemId: inv.id,
+          itemName: inv.itemName,
+          unit: inv.unit,
+          quantity: q,
+          unitCost: inv.unitCost,
+          lineValue: roundMoney(q * inv.unitCost),
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    if (items.length === 0) {
+      setRegError('Specify a positive quantity for at least one available inventory item.');
+      return;
+    }
+    setSavingPkg(true);
+    setRegError(null);
+    const res = await createAidPackage({
+      organizationId: camp?.organizationId || inventoryItems[0]?.organizationId || '',
+      campaignId: regCampaignId,
+      name: pkgName.trim(),
+      collectionLocation: pkgLocation,
+      collectionInstructions: pkgInstructions,
+      collectionPeriod: pkgPeriod,
+      items,
+    });
+    setSavingPkg(false);
+    if (res.error || !res.data) {
+      setRegError(res.error || 'Could not create aid package.');
+      return;
+    }
+    setShowNewPackageForm(false);
+    setPkgName('');
+    setPkgItemQtys({});
+    await loadRegCampaignAssets();
+    setSelectedPackageId(res.data.id);
+  };
 
   const handleRegisterAnonymousBeneficiary = async () => {
     if (!regCampaignId) {
@@ -107,9 +208,42 @@ export function BeneficiariesPage({
     }
     setRegisteringCode(true);
     setRegError(null);
-    const res = await registerAnonymousBeneficiary(regCampaignId, regNote);
+
+    let reservedEntitlementId: string | undefined;
+    const chosenPkg = aidPackages.find((p) => p.id === selectedPackageId) ?? null;
+    if (chosenPkg) {
+      const resv = await reserveEntitlement({
+        campaignId: regCampaignId,
+        packageId: chosenPkg.id,
+        packageName: chosenPkg.name,
+        items: chosenPkg.items.map((it) => ({
+          inventoryItemId: it.inventoryItemId,
+          unit: it.unit,
+          quantity: it.quantity,
+        })),
+        collectionLocation: chosenPkg.collectionLocation || undefined,
+        collectionInstructions: chosenPkg.collectionInstructions || undefined,
+        collectionPeriod: chosenPkg.collectionPeriod || undefined,
+      });
+      if (!resv.ok || !resv.entitlementId) {
+        setRegisteringCode(false);
+        setRegError(resv.error || 'Could not reserve inventory for aid package.');
+        return;
+      }
+      reservedEntitlementId = resv.entitlementId;
+    }
+
+    const res = await registerAnonymousBeneficiary(
+      regCampaignId,
+      regNote,
+      fetch,
+      reservedEntitlementId,
+    );
     setRegisteringCode(false);
     if (res.error || !res.data) {
+      if (reservedEntitlementId) {
+        await releaseUnclaimedEntitlement(reservedEntitlementId).catch(() => undefined);
+      }
       setRegError(res.error || 'Could not register beneficiary.');
       return;
     }
@@ -127,6 +261,7 @@ export function BeneficiariesPage({
       setClaimQrDataUrl(null);
     }
     void loadCommitments();
+    void loadRegCampaignAssets();
   };
 
   const handleCopyClaimCode = async () => {
@@ -439,6 +574,105 @@ export function BeneficiariesPage({
           </label>
         </div>
 
+        <div className="rounded-xl border border-slate-200 bg-[#F8F9FA] p-3.5 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex-1 min-w-[200px] font-medium text-slate-700">
+              Assigned Aid Package (reserves campaign inventory atomically)
+              <select
+                value={selectedPackageId}
+                onChange={(e) => setSelectedPackageId(e.target.value)}
+                className="mt-1 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900"
+              >
+                <option value="">No inventory package (credential-only registration)</option>
+                {aidPackages.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.items.map((i) => `${i.itemName} ${i.quantity}${i.unit}`).join(', ')})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => setShowNewPackageForm((v) => !v)}
+              className="mt-4 inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#0B3B2E] hover:bg-slate-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{showNewPackageForm ? 'Cancel New Package' : 'Create Aid Package'}</span>
+            </button>
+          </div>
+
+          {showNewPackageForm && (
+            <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2.5">
+              <p className="font-semibold text-[#0B1F3A]">Create Campaign Aid Package from Available Inventory</p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  placeholder="Package name (e.g. Emergency Food Package)"
+                  value={pkgName}
+                  onChange={(e) => setPkgName(e.target.value)}
+                  className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="Collection location (optional)"
+                  value={pkgLocation}
+                  onChange={(e) => setPkgLocation(e.target.value)}
+                  className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="Collection period (optional)"
+                  value={pkgPeriod}
+                  onChange={(e) => setPkgPeriod(e.target.value)}
+                  className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="Collection instructions (optional)"
+                  value={pkgInstructions}
+                  onChange={(e) => setPkgInstructions(e.target.value)}
+                  className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              {inventoryItems.length === 0 ? (
+                <p className="text-[11px] text-amber-800">
+                  No inventory available for this campaign yet. Record itemized procurement in Expenses first.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {inventoryItems.map((inv) => (
+                    <label key={inv.id} className="flex items-center justify-between gap-2 text-[11px]">
+                      <span>
+                        {inv.itemName} (Available: <strong>{inv.availableQuantity} {inv.unit}</strong>)
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        max={inv.availableQuantity}
+                        step="any"
+                        placeholder={`0 ${inv.unit}`}
+                        value={pkgItemQtys[inv.id] || ''}
+                        onChange={(e) =>
+                          setPkgItemQtys((prev) => ({ ...prev, [inv.id]: e.target.value }))
+                        }
+                        className="w-24 rounded border border-slate-300 px-2 py-1 font-mono text-xs"
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={savingPkg || inventoryItems.length === 0}
+                onClick={() => void handleCreateAidPackage()}
+                className="rounded-lg bg-[#0B3B2E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#082C22] disabled:opacity-50"
+              >
+                {savingPkg ? 'Saving...' : 'Save Aid Package'}
+              </button>
+            </div>
+          )}
+        </div>
+
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
@@ -583,6 +817,11 @@ export function BeneficiariesPage({
                 row.claimStatus === 'fulfilled'
                   ? resolveLinkedDistribution(row, distributions)
                   : null;
+              const linkedEntitlement =
+                entitlements.find((e) => e.commitmentId === row.id) ?? null;
+              const linkedAck = linkedEntitlement
+                ? acknowledgements.find((a) => a.entitlementId === linkedEntitlement.id) ?? null
+                : null;
               const isDetailsOpen = expandedHandoffId === row.id;
               return (
                 <li key={row.id} className="p-3.5 space-y-2.5 text-xs">
@@ -594,8 +833,30 @@ export function BeneficiariesPage({
                       <p className="text-[11px] text-slate-500 mt-0.5">
                         {campaignName} · Registered {new Date(row.createdAt).toLocaleDateString()}
                       </p>
+                      {linkedEntitlement && (
+                        <p className="text-[11px] text-[#0B3B2E] mt-0.5 font-medium">
+                          Package: {linkedEntitlement.packageName} (
+                          {linkedEntitlement.itemsSnapshot
+                            .map((i) => `${i.itemName} ${i.quantity}${i.unit}`)
+                            .join(', ')}
+                          ) · {linkedEntitlement.status.replace(/_/g, ' ')}
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {linkedAck && (
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold border ${
+                            linkedAck.outcome === 'acknowledged'
+                              ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                              : 'bg-red-50 text-red-900 border-red-200'
+                          }`}
+                        >
+                          {linkedAck.outcome === 'acknowledged'
+                            ? 'Receipt acknowledged'
+                            : 'Discrepancy reported'}
+                        </span>
+                      )}
                       <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold border ${pres.claimClass}`}>
                         {pres.claimLabel}
                       </span>
@@ -685,6 +946,12 @@ export function BeneficiariesPage({
                             <div>Midnight Proof Ref: {linkedDist.midnightProofRef}</div>
                           )}
                           <div>Recorded: {linkedDist.createdAt}</div>
+                          {linkedAck && (
+                            <div className="pt-1 border-t border-slate-200 font-sans">
+                              <strong>Beneficiary Receipt ({linkedAck.outcome}):</strong>{' '}
+                              {linkedAck.privateNote || 'Confirmed received as delivered.'}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

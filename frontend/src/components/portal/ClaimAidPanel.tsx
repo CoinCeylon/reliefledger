@@ -12,8 +12,11 @@ import {
 import {
   MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS,
   MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
+  previewBeneficiaryEntitlement,
+  submitBeneficiaryAcknowledgement,
   submitPublicClaimCode,
   validateClaimCodeInput,
+  type BeneficiaryEntitlementPreview,
   type PublicClaimStage,
 } from '../../services/midnight/midnightClaimCodeService';
 import {
@@ -43,8 +46,72 @@ export function ClaimAidPanel({ campaignId, campaignName }: ClaimAidPanelProps) 
   const [txId, setTxId] = useState<string | null>(null);
   const [indexerResult, setIndexerResult] = useState<MidnightPublicVerificationResult | null>(null);
   const [checkingIndexer, setCheckingIndexer] = useState(false);
+  const [preview, setPreview] = useState<BeneficiaryEntitlementPreview | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [showDiscrepancyForm, setShowDiscrepancyForm] = useState(false);
+  const [receivedQtyByItem, setReceivedQtyByItem] = useState<Record<string, string>>({});
+  const [ackNote, setAckNote] = useState('');
+  const [ackBusy, setAckBusy] = useState(false);
+  const [ackFeedback, setAckFeedback] = useState<string | null>(null);
 
   const isBusy = stage === 'checking-input' || stage === 'submitting-request';
+
+  async function handlePreviewEntitlement() {
+    setPreviewError(null);
+    setAckFeedback(null);
+    setPreviewLoading(true);
+    const res = await previewBeneficiaryEntitlement(campaignId, claimCode);
+    setPreviewLoading(false);
+    if (res.error || !res.data) {
+      setPreview(null);
+      setPreviewError(res.error || 'Could not load entitlement.');
+      return;
+    }
+    setPreview(res.data);
+    if (res.data.handoff?.items) {
+      const init: Record<string, string> = {};
+      for (const it of res.data.handoff.items) {
+        init[it.itemName] = String(it.deliveredQuantity);
+      }
+      setReceivedQtyByItem(init);
+    }
+  }
+
+  async function handleAcknowledge(outcome: 'acknowledged' | 'discrepancy_reported') {
+    if (!preview?.handoff) return;
+    setAckBusy(true);
+    setAckFeedback(null);
+    const items = preview.handoff.items.map((it) => ({
+      itemName: it.itemName,
+      unit: it.unit,
+      assignedQuantity: it.assignedQuantity,
+      deliveredQuantity: it.deliveredQuantity,
+      receivedQuantity:
+        outcome === 'acknowledged'
+          ? it.deliveredQuantity
+          : Math.max(0, Number(receivedQtyByItem[it.itemName] ?? it.deliveredQuantity) || 0),
+    }));
+    const res = await submitBeneficiaryAcknowledgement({
+      campaignId,
+      claimCode,
+      outcome,
+      receivedItems: items,
+      privateNote: outcome === 'discrepancy_reported' ? ackNote : undefined,
+    });
+    setAckBusy(false);
+    if (!res.ok) {
+      setAckFeedback(res.error || 'Could not submit acknowledgement.');
+      return;
+    }
+    setShowDiscrepancyForm(false);
+    setAckFeedback(
+      outcome === 'acknowledged'
+        ? 'Thank you. Your receipt acknowledgement has been recorded.'
+        : 'Discrepancy report recorded privately for NGO review.',
+    );
+    await handlePreviewEntitlement();
+  }
 
   async function runIndexerCheck(idToVerify: string) {
     setCheckingIndexer(true);
@@ -72,10 +139,15 @@ export function ClaimAidPanel({ campaignId, campaignName }: ClaimAidPanelProps) 
     try {
       const res = await submitPublicClaimCode(campaignId, claimCode);
       setStage(res.stage);
-      setStatusMessage(res.message);
+      setStatusMessage(
+        res.ok
+          ? 'Your private eligibility claim has been confirmed. Please collect your assigned aid package.'
+          : res.message,
+      );
       setTxId(res.txId);
       if (res.ok && res.txId) {
         void runIndexerCheck(res.txId);
+        void handlePreviewEntitlement();
       }
     } catch {
       setStage('network-unavailable');
@@ -119,20 +191,189 @@ export function ClaimAidPanel({ campaignId, campaignName }: ClaimAidPanelProps) 
           />
         </label>
 
-        <button
-          type="button"
-          onClick={handleClaim}
-          disabled={isBusy || !claimCode.trim()}
-          className="inline-flex min-h-[48px] w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#0B3B2E] px-5 text-sm font-semibold text-white hover:bg-[#082C22] disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
-        >
-          {isBusy ? (
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden={true} />
-          ) : (
-            <ShieldCheck className="h-4 w-4" aria-hidden={true} />
-          )}
-          <span>{isBusy ? STAGE_LABEL[stage] : 'Claim Aid'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => void handlePreviewEntitlement()}
+            disabled={previewLoading || isBusy || !claimCode.trim()}
+            className="inline-flex min-h-[48px] w-full sm:w-auto items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-[#0B1F3A] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
+          >
+            {previewLoading ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden={true} />
+            ) : (
+              <ShieldCheck className="h-4 w-4 text-[#0B3B2E]" aria-hidden={true} />
+            )}
+            <span>{previewLoading ? 'Checking...' : 'Preview Entitlement & Status'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleClaim}
+            disabled={isBusy || !claimCode.trim()}
+            className="inline-flex min-h-[48px] w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#0B3B2E] px-5 text-sm font-semibold text-white hover:bg-[#082C22] disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
+          >
+            {isBusy ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden={true} />
+            ) : (
+              <ShieldCheck className="h-4 w-4" aria-hidden={true} />
+            )}
+            <span>{isBusy ? STAGE_LABEL[stage] : 'Claim My Aid Package'}</span>
+          </button>
+        </div>
       </div>
+
+      {previewError && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+          {previewError}
+        </div>
+      )}
+
+      {preview && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="font-bold text-[#0B1F3A] text-sm">{preview.packageName}</p>
+              <p className="text-[11px] text-slate-600">
+                {preview.campaignName} · {preview.organizationName} · Status:{' '}
+                <strong className="uppercase">{preview.entitlementStatus.replace(/_/g, ' ')}</strong>
+              </p>
+            </div>
+            <span className="rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-emerald-900">
+              Free of charge · No payment required
+            </span>
+          </div>
+
+          {preview.items.length > 0 && (
+            <ul className="space-y-1 rounded-lg border border-emerald-200/80 bg-white p-3">
+              {preview.items.map((it, idx) => (
+                <li key={idx} className="flex justify-between gap-2 text-xs">
+                  <span className="font-medium text-slate-800">{it.itemName}</span>
+                  <span className="font-mono font-semibold text-[#0B1F3A]">
+                    {it.quantity} {it.unit}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {(preview.collectionLocation || preview.collectionInstructions || preview.collectionPeriod) && (
+            <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-1 text-[11px] text-slate-700">
+              {preview.collectionLocation && (
+                <p><strong>Collection Location:</strong> {preview.collectionLocation}</p>
+              )}
+              {preview.collectionPeriod && (
+                <p><strong>Collection Period:</strong> {preview.collectionPeriod}</p>
+              )}
+              {preview.collectionInstructions && (
+                <p><strong>Instructions:</strong> {preview.collectionInstructions}</p>
+              )}
+            </div>
+          )}
+
+          {preview.handoff && (
+            <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-bold text-[#0B1F3A]">
+                  Recorded Physical Handoff ({preview.handoff.distributionDate})
+                </p>
+                <span className="text-[11px] text-slate-500">
+                  {preview.handoff.evidenceReference || ''}
+                </span>
+              </div>
+              {preview.handoff.items.length > 0 ? (
+                <ul className="space-y-1 text-[11px]">
+                  {preview.handoff.items.map((it, idx) => (
+                    <li key={idx} className="flex justify-between gap-2">
+                      <span>{it.itemName}</span>
+                      <span className="font-mono">
+                        Delivered: <strong>{it.deliveredQuantity} {it.unit}</strong> (Assigned: {it.assignedQuantity} {it.unit})
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-[11px] text-slate-700">
+                  {preview.handoff.description} ({preview.handoff.quantity} units)
+                </p>
+              )}
+
+              {preview.acknowledgement ? (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] text-emerald-950">
+                  <strong>
+                    {preview.acknowledgement.outcome === 'acknowledged'
+                      ? 'Receipt Acknowledged'
+                      : 'Discrepancy Reported'}
+                  </strong>{' '}
+                  on {new Date(preview.acknowledgement.createdAt).toLocaleDateString()}.
+                  {preview.acknowledgement.privateNote && (
+                    <p className="mt-1">Note: {preview.acknowledgement.privateNote}</p>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2 pt-1">
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={ackBusy}
+                      onClick={() => void handleAcknowledge('acknowledged')}
+                      className="inline-flex min-h-[40px] items-center rounded-lg bg-[#0B3B2E] px-3.5 text-xs font-semibold text-white hover:bg-[#082C22] disabled:opacity-50"
+                    >
+                      Confirm I Received These Items
+                    </button>
+                    <button
+                      type="button"
+                      disabled={ackBusy}
+                      onClick={() => setShowDiscrepancyForm((v) => !v)}
+                      className="inline-flex min-h-[40px] items-center rounded-lg border border-amber-300 bg-amber-50 px-3.5 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
+                    >
+                      Report Missing or Incorrect Items
+                    </button>
+                  </div>
+
+                  {showDiscrepancyForm && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50/50 p-3 space-y-2">
+                      {preview.handoff.items.map((it) => (
+                        <label key={it.itemName} className="flex items-center justify-between gap-2 text-[11px]">
+                          <span>{it.itemName} actually received ({it.unit})</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={receivedQtyByItem[it.itemName] ?? String(it.deliveredQuantity)}
+                            onChange={(e) =>
+                              setReceivedQtyByItem((prev) => ({ ...prev, [it.itemName]: e.target.value }))
+                            }
+                            className="w-24 rounded border border-slate-300 bg-white px-2 py-1 font-mono text-xs"
+                          />
+                        </label>
+                      ))}
+                      <textarea
+                        value={ackNote}
+                        onChange={(e) => setAckNote(e.target.value)}
+                        rows={2}
+                        placeholder="Optional private explanation (no personal details required)"
+                        className="w-full rounded border border-slate-300 bg-white p-2 text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={ackBusy}
+                        onClick={() => void handleAcknowledge('discrepancy_reported')}
+                        className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                      >
+                        Submit Discrepancy Report
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {ackFeedback && (
+                <p className="text-[11px] font-medium text-[#0B3B2E]">{ackFeedback}</p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {stage !== 'idle' && (
         <div
