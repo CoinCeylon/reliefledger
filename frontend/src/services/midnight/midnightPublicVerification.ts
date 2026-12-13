@@ -1,5 +1,17 @@
 import { DEFAULT_MIDNIGHT_PREVIEW_CONTRACT_ADDRESS } from './midnightReconciliationService';
-import { MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS } from './midnightClaimCodeService';
+import {
+  MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS,
+  MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
+} from './midnightClaimCodeService';
+
+export function getTrustedMidnightClaimCodeContracts(): string[] {
+  const list = [MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS.toLowerCase()];
+  if (MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS) {
+    const v2 = MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS.toLowerCase();
+    if (!list.includes(v2)) list.unshift(v2);
+  }
+  return list;
+}
 
 export const MIDNIGHT_PREVIEW_INDEXER_URL =
   'https://indexer.preview.midnight.network/api/v4/graphql';
@@ -127,25 +139,23 @@ export async function verifyMidnightProofOnPreview(
           },
         ]
       : protocolMode === 'claim-code'
-        ? [
-            {
-              kind: 'claim-code',
-              address: MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS.toLowerCase(),
-              entryPoint: 'claimAid',
-            },
-          ]
+        ? getTrustedMidnightClaimCodeContracts().map((address) => ({
+            kind: 'claim-code' as const,
+            address,
+            entryPoint: 'claimAid',
+          }))
         : protocolMode === 'auto'
           ? [
               {
-                kind: 'policy-claim',
+                kind: 'policy-claim' as const,
                 address: DEFAULT_MIDNIGHT_PREVIEW_CONTRACT_ADDRESS.toLowerCase(),
                 entryPoint: 'claimAidPackage',
               },
-              {
-                kind: 'claim-code',
-                address: MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS.toLowerCase(),
+              ...getTrustedMidnightClaimCodeContracts().map((address) => ({
+                kind: 'claim-code' as const,
+                address,
                 entryPoint: 'claimAid',
-              },
+              })),
             ]
           : [
               {

@@ -1,11 +1,20 @@
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 
 /**
- * Teammate's deployed Midnight Preview Merkle-tree commitment contract (`registerBeneficiary` / `claimAid`).
- * Kept strictly separate from DisasterFund's policy/zone/tier contract (`b208cc65...`).
+ * Historical Protocol B v1 Midnight Preview Merkle-tree commitment contract (`registerBeneficiary` / `claimAid`).
+ * Kept strictly separate from DisasterFund's Protocol A policy contract (`b208cc65...`) and Protocol B v2.
  */
 export const MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS =
   '1bbdd86094c773238a46d95b00449eb9a06bc8ed906c39499d7d8ca0fde1e257';
+
+/**
+ * Independent DisasterFund Protocol B v2 campaign-bound commitment contract address.
+ * Configured via `VITE_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS` once deployed to Midnight Preview.
+ */
+export const MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS = (
+  ((import.meta as { env?: Record<string, string | undefined> }).env
+    ?.VITE_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS as string | undefined) || ''
+).trim();
 
 const MIDNIGHT_API_URL = (
   ((import.meta as { env?: Record<string, string | undefined> }).env
@@ -17,6 +26,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export interface MidnightClaimContractStats {
   network: string;
   contractAddress: string;
+  contractVersion?: 'v1' | 'v2';
   registered: number;
   claims: number;
   checkedAt: string;
@@ -31,6 +41,11 @@ export interface BeneficiaryCommitment {
   status: 'pending' | 'registered' | 'failed';
   txId: string | null;
   createdAt: string;
+  contractVersion?: 'v1' | 'v2';
+  contractAddress?: string | null;
+  claimTxId?: string | null;
+  claimStatus?: 'unclaimed' | 'claimed' | 'fulfilled';
+  distributionId?: string | null;
 }
 
 export interface RegisteredBeneficiary {
@@ -38,6 +53,8 @@ export interface RegisteredBeneficiary {
   /** Shown to NGO staff once for private handoff. Never persisted in plaintext. */
   claimCode: string;
   txId: string;
+  contractAddress?: string;
+  contractVersion?: 'v1' | 'v2';
 }
 
 export type PublicClaimStage =
@@ -134,6 +151,8 @@ export async function registerAnonymousBeneficiary(
       id?: string;
       claimCode?: string;
       txId?: string;
+      contractAddress?: string;
+      contractVersion?: 'v1' | 'v2';
       error?: string;
     };
     if (!response.ok || !body.claimCode) {
@@ -147,6 +166,8 @@ export async function registerAnonymousBeneficiary(
         id: String(body.id || ''),
         claimCode: body.claimCode,
         txId: String(body.txId || ''),
+        contractAddress: body.contractAddress,
+        contractVersion: body.contractVersion,
       },
       error: null,
     };
@@ -247,7 +268,12 @@ export async function fetchMidnightClaimContractStats(
     return {
       data: {
         network: String(body.network || 'preview'),
-        contractAddress: String(body.contractAddress || MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS),
+        contractAddress: String(
+          body.contractAddress ||
+            MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS ||
+            MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS,
+        ),
+        contractVersion: body.contractVersion === 'v2' ? 'v2' : 'v1',
         registered: body.registered,
         claims: Number(body.claims) || 0,
         checkedAt: String(body.checkedAt || new Date().toISOString()),
@@ -301,7 +327,51 @@ export async function fetchBeneficiaryCommitments(
       status: r.status,
       txId: r.tx_id,
       createdAt: r.created_at,
+      contractVersion: r.contract_version === 'v2' ? 'v2' : 'v1',
+      contractAddress: r.contract_address ?? null,
+      claimTxId: r.claim_tx_id ?? null,
+      claimStatus: r.claim_status ?? 'unclaimed',
+      distributionId: r.distribution_id ?? null,
     })),
     error: null,
   };
+}
+
+/**
+ * Staff only: links an already-claimed Midnight Protocol B commitment to a recorded
+ * physical aid distribution without exposing any beneficiary identity or claim code.
+ */
+export async function linkClaimToDistribution(
+  commitmentId: string,
+  distributionId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ ok: boolean; error: string | null }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: 'Sign in to an organization workspace to link distributions.' };
+  }
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token) {
+      return { ok: false, error: 'Please sign in to link distributions.' };
+    }
+    const response = await fetchFn(`${MIDNIGHT_API_URL}/distributions/from-claim`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ commitmentId, distributionId }),
+    });
+    const body = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+    if (!response.ok || !body.ok) {
+      return { ok: false, error: body.error || `Failed to link claim (${response.status}).` };
+    }
+    return { ok: true, error: null };
+  } catch {
+    return {
+      ok: false,
+      error: 'Could not reach the Midnight service to link this distribution.',
+    };
+  }
 }

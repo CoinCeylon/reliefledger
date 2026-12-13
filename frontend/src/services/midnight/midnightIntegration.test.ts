@@ -25,6 +25,7 @@ import {
   runLiveMidnightClaimWorkflow,
 } from './midnightWorkflowService';
 import {
+  getTrustedMidnightClaimCodeContracts,
   parseMidnightProofReference,
   verifyMidnightProofOnPreview,
   type MidnightPublicVerificationResult,
@@ -36,7 +37,9 @@ import {
 import {
   classifyClaimAidError,
   fetchMidnightClaimContractStats,
+  linkClaimToDistribution,
   MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS,
+  MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
   submitPublicClaimCode,
   validateClaimCodeInput,
 } from './midnightClaimCodeService';
@@ -759,4 +762,17 @@ test('Public claim-code service (1bbdd860...) validates input, handles duplicate
     fetchFn: protocolBIndexer,
   });
   assert.equal(crossProtocol.state, 'invalid');
+
+  // Trusted claim-code allowlist always includes historical v1 contract and optionally v2 without duplicates
+  const trustedContracts = getTrustedMidnightClaimCodeContracts();
+  assert.ok(trustedContracts.includes(MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS));
+  if (MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS) {
+    assert.ok(trustedContracts.includes(MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS));
+  }
+  assert.equal(new Set(trustedContracts).size, trustedContracts.length);
+
+  // linkClaimToDistribution fails safely without an authenticated Supabase session
+  const linkRes = await linkClaimToDistribution('cmt-1', 'dist-1', offlineFetch);
+  assert.equal(linkRes.ok, false);
+  assert.ok(linkRes.error && linkRes.error.length > 0);
 });

@@ -19,6 +19,7 @@ import type { Campaign, DistributionRecord } from '../types/disasterFund';
 import {
   fetchBeneficiaryCommitments,
   MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS,
+  MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
   registerAnonymousBeneficiary,
   type BeneficiaryCommitment,
   type RegisteredBeneficiary,
@@ -399,7 +400,7 @@ export function BeneficiariesPage({
             </p>
           </div>
           <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-[10px] font-medium text-slate-600">
-            Commitment Contract: {MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS.slice(0, 10)}...
+            Commitment Contract: {(MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS || MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS).slice(0, 10)}...
           </span>
         </div>
 
@@ -548,19 +549,45 @@ export function BeneficiariesPage({
                       {campaigns.find((c) => c.id === row.campaignId)?.name || 'Campaign'} ·{' '}
                       {new Date(row.createdAt).toLocaleString()}
                       {row.label ? ` · ${row.label}` : ''}
+                      {' · '}
+                      <span className="font-mono uppercase">{row.contractVersion || 'v1'}</span>
                     </p>
                   </div>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                      row.status === 'registered'
-                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                        : row.status === 'failed'
-                          ? 'bg-red-50 text-red-800 border border-red-200'
-                          : 'bg-amber-50 text-amber-800 border border-amber-200'
-                    }`}
-                  >
-                    {row.status}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {row.claimStatus && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold border ${
+                          row.claimStatus === 'fulfilled'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : row.claimStatus === 'claimed'
+                              ? 'bg-blue-50 text-blue-800 border-blue-200'
+                              : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {row.claimStatus}
+                      </span>
+                    )}
+                    {row.claimStatus === 'claimed' && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenRecordDistribution(row.campaignId || undefined)}
+                        className="rounded border border-[#0B3B2E] px-2 py-0.5 text-[10px] font-semibold text-[#0B3B2E] hover:bg-emerald-50"
+                      >
+                        Record Aid Handoff
+                      </button>
+                    )}
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        row.status === 'registered'
+                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                          : row.status === 'failed'
+                            ? 'bg-red-50 text-red-800 border border-red-200'
+                            : 'bg-amber-50 text-amber-800 border border-amber-200'
+                      }`}
+                    >
+                      {row.status}
+                    </span>
+                  </div>
                 </li>
               ))}
             </ul>

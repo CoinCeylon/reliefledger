@@ -66,7 +66,32 @@ All three transactions below were signed by the connected **Lace (Midnight)** br
 
 ---
 
-## 3. Separation of Responsibilities
+## 3. Protocol B v2 — Independent Campaign-Bound Claim-Code Contract
+
+- **Contract Source:** `midnight/contracts/eligibility-v2.compact`
+- **Deployed Contract Address:** `4c33e685470e373634b05a0e4d82af642e1c4cf01444c7abdc671b096ebf8b37`
+- **Deploy Transaction ID:** `00a39574f3c2501c524f521c8fc66bef87ad71ebd0d3a50fd86de7ede5f42f818b`
+- **Indexer Tx Record ID:** `209283`
+- **Indexer Tx Hash:** `b2cf4c14b5d585265784655d20e8c4e61e6e45c553171e37599ade8408300835`
+- **Block Height:** `520399`
+- **Block Hash:** `3d6c65193a26ffe827afef059dab4601f09f9527777b4525c8e48712739e75da`
+- **Timestamp (ms):** `1797143250001`
+- **Action:** `ContractDeploy` (`SUCCESS`)
+- **Live Synthetic Registration (`registerBeneficiary`):**
+  - **Transaction ID:** `0052f86327e9035ce79ae3af65249e1a836f7a1770a116e2674f538698604ac6bc`
+  - **Indexer Tx Record ID:** `212669` (`hash`: `834f0ed8e91dd94e2ae9cffc2ee9e97fce1fb2a09199157cc6f97d55072852ad`)
+  - **Block Height:** `527365` (`status: SUCCESS`)
+- **Live Synthetic Claim (`claimAid` for `Pera flooad`):**
+  - **Transaction ID:** `007e0a62d5432db8fa635066324d304ee2acc6b3dd1cacfa6d1c3c55b929569f4b`
+  - **Indexer Tx Record ID:** `212674` (`hash`: `f1147e2323899b4b91f290cc2d24e9553a80388a3d0fe266a37f6db9075509dc`)
+  - **Block Height:** `527370` (`status: SUCCESS`)
+  - **Duplicate Claim Check:** Second submission with same one-time claim code rejected (`409 Conflict`).
+- **Security Improvement over v1:** Leaf commitments are bound to `(secret, campaignId)` via `persistentHash(["df:leaf:v2:", secret, campaignId])`, preventing cross-campaign credential reuse at the ZK circuit level.
+- **Preserved Historical Protocol B v1:** `1bbdd86094c773238a46d95b00449eb9a06bc8ed906c39499d7d8ca0fde1e257`
+
+---
+
+## 4. Separation of Responsibilities
 
 - **Cardano Preprod** continues to anchor public financial report SHA-256 digests (`df-report-v1`, metadata label `100000`, verified anchor tx `d40e53ec21147f5f3f50cf2934bf54440f375328dbe659667c72c32b4949c0fe`).
 - **Midnight Preview** provides zero-knowledge beneficiary eligibility verification and duplicate-claim prevention via nullifiers without exposing beneficiary names, IDs, addresses, or eligibility attributes on-chain.

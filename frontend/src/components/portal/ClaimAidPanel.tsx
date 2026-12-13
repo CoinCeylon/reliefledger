@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS,
+  MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
   submitPublicClaimCode,
   validateClaimCodeInput,
   type PublicClaimStage,
@@ -197,7 +198,12 @@ export function ClaimAidPanel({ campaignId, campaignName }: ClaimAidPanelProps) 
                   <div>Submitted Tx ID: {txId}</div>
                   {indexerResult?.txHash && <div>Indexer Tx Hash: {indexerResult.txHash}</div>}
                   {indexerResult?.entryPoint && <div>Entry Point: {indexerResult.entryPoint}</div>}
-                  <div>Claim-Code Contract: {MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS}</div>
+                  <div>
+                    Claim-Code Contract:{' '}
+                    {indexerResult?.contractAddress ||
+                      MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS ||
+                      MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS}
+                  </div>
                 </div>
               </details>
             </div>

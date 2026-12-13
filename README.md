@@ -30,9 +30,11 @@ flowchart LR
 
 2. **Midnight Preview (Privacy-Preserving Beneficiary Eligibility):**
    - **Policy-Scoped Distribution Claims (`b208cc658da70df6ab5fb8db536e9964cf99d604902f7b11a6569b22c2daf7d2`):** NGOs prove locally (`localhost:6300` + Lace) that a synthetic beneficiary satisfies the campaign's disaster-zone and eligibility-tier policy without exposing PII (`claimAidPackage`).
-   - **Anonymous One-Time Claim Codes (`1bbdd86094c773238a46d95b00449eb9a06bc8ed906c39499d7d8ca0fde1e257`):** NGOs register anonymous commitments and issue one-time 64-hex claim codes (`registerBeneficiary`), which beneficiaries redeem publicly without logging in (`claimAid`).
-   - Both contracts use deterministic campaign-scoped nullifiers to prevent duplicate claims and are kept strictly isolated.
+   - **Anonymous One-Time Claim Codes — Protocol B v2 (`4c33e685470e373634b05a0e4d82af642e1c4cf01444c7abdc671b096ebf8b37`):** Independently operated Midnight v2 service (`midnight/contracts/eligibility-v2.compact`) where NGOs register campaign-bound commitments (`registerBeneficiary`) and beneficiaries redeem one-time 64-hex claim codes publicly without logging in (`claimAid`), with claims linked to physical distributions (`/distributions/from-claim`).
+   - **Historical Protocol B v1 (`1bbdd86094c773238a46d95b00449eb9a06bc8ed906c39499d7d8ca0fde1e257`):** Preserved in the public verification allowlist alongside Protocol A (`b208cc65...`) and Protocol B v2 (`4c33e685...`).
+   - All three contracts use deterministic campaign-scoped nullifiers to prevent duplicate claims and are kept strictly isolated.
    - **Verified Live Acceptance Claim (`b208cc65...`):** `003e47333e80d2d54658d69a21185f36dd8e9ecf30f5e482434fa4d109625e5871` (Block `#513827`, `Pera flooad`).
+   - **Verified Live Protocol B v2 Deploy (`4c33e685...`):** `00a39574f3c2501c524f521c8fc66bef87ad71ebd0d3a50fd86de7ede5f42f818b` (Block `#520399`).
 
 ---
 
@@ -65,8 +67,11 @@ Open `http://localhost:3000` (Public Portal: `http://localhost:3000/portal`, NGO
 
 ### Verification & Build Commands
 ```bash
-# Midnight Compact contract typecheck & tests
+# Midnight Compact Protocol A contract typecheck & tests
 cd prototypes/midnight-eligibility && npm run typecheck && npm test
+
+# Midnight Protocol B v2 circuit & service tests
+cd midnight && npx vitest run src/test/server-v2.test.ts src/test/eligibility-v2.test.ts
 
 # Frontend TypeScript check, tests, and production build
 cd frontend && npm run lint && npm test && npm run build
