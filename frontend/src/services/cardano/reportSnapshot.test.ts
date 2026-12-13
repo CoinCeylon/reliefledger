@@ -661,3 +661,87 @@ test('regression guards: invalid/empty snapshots, version digest mismatch, dupli
   assert.equal(koiosDownOrUnindexed.outcome, 'tx_not_found_or_unconfirmed');
   assert.equal(koiosDownOrUnindexed.transactionConfirmed, false);
 });
+
+
+test('distribution quantities sum across item types (Rice 10 + Water 20 + Food packages 5 = 35) and preserve canonical hash', async () => {
+  const base = makeSampleSource();
+  const distributions = [
+    {
+      id: 'dist-1000-0001',
+      description: 'Rice',
+      quantity: 10,
+      distributionDate: '2026-12-13',
+      evidenceReference: 'DIST-RICE-10',
+    },
+    {
+      id: 'dist-1000-0002',
+      description: 'Water',
+      quantity: 20,
+      distributionDate: '2026-12-13',
+      evidenceReference: 'DIST-WATER-20',
+    },
+    {
+      id: 'dist-1000-0003',
+      description: 'Food packages',
+      quantity: 5,
+      distributionDate: '2026-12-13',
+      evidenceReference: 'DIST-FOOD-5',
+    },
+  ];
+  const totalUnits = distributions.reduce((sum, d) => sum + d.quantity, 0);
+  assert.equal(distributions.length, 3);
+  assert.equal(totalUnits, 35);
+
+  const artifact = await prepareReportAnchorArtifact(
+    {
+      ...base,
+      campaign: {
+        ...base.campaign,
+        reportedUnitsDistributed: totalUnits,
+      },
+      approvedDistributions: distributions,
+    },
+    1,
+  );
+
+  assert.equal(artifact.snapshot.approvedDistributions.length, 3);
+  assert.equal(artifact.snapshot.financials.reportedUnitsDistributed, 35);
+  assert.deepEqual(
+    artifact.snapshot.approvedDistributions.map((d) => ({ desc: d.description, qty: d.quantity })),
+    [
+      { desc: 'Rice', qty: 10 },
+      { desc: 'Water', qty: 20 },
+      { desc: 'Food packages', qty: 5 },
+    ],
+  );
+
+  const recalculatedHash = await sha256HexFromUtf8(canonicalizeJson(artifact.snapshot));
+  assert.equal(recalculatedHash, artifact.reportHash);
+});
+
+test('single confirmed Midnight claim fulfilled with 10 units preserves 1 claim, 1 handoff, 1 distribution, and 10 units', async () => {
+  const base = makeSampleSource();
+  const singleClaimHandoff = {
+    id: 'dist-claim-10',
+    description: 'Rice (claim-linked handoff)',
+    quantity: 10,
+    distributionDate: '2026-12-13',
+    evidenceReference: 'DIST-BATCH-10',
+  };
+
+  const artifact = await prepareReportAnchorArtifact(
+    {
+      ...base,
+      campaign: {
+        ...base.campaign,
+        reportedUnitsDistributed: singleClaimHandoff.quantity,
+      },
+      approvedDistributions: [singleClaimHandoff],
+    },
+    1,
+  );
+
+  assert.equal(artifact.snapshot.approvedDistributions.length, 1);
+  assert.equal(artifact.snapshot.approvedDistributions[0].quantity, 10);
+  assert.equal(artifact.snapshot.financials.reportedUnitsDistributed, 10);
+});

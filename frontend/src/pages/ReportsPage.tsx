@@ -406,13 +406,13 @@ export function ReportsPage({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-xs font-medium text-slate-500">
-            Governance &amp; Trust · Cardano Preprod Transparency
+            Cardano Preprod Testnet · Financial Transparency
           </p>
           <h2 className="mt-1 font-display text-2xl font-bold tracking-tight text-slate-950">
-            Approved Public Reports &amp; Hash Anchoring
+            Financial Reports
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Generate deterministic zero-PII public campaign report snapshots, compute SHA-256 digests, and anchor versioned hashes on Cardano Preprod.
+            Review campaign finances and publish tamper-evident financial reports verified on Cardano Preprod.
           </p>
         </div>
 
@@ -505,7 +505,7 @@ export function ReportsPage({
                     className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#0B1F3A] px-3.5 text-xs font-semibold text-white hover:bg-[#132C4E] disabled:opacity-50"
                   >
                     <Wallet className="h-3.5 w-3.5" aria-hidden={true} />
-                    <span>{connecting ? 'Connecting...' : 'Connect Eternl Preprod'}</span>
+                    <span>{connecting ? 'Connecting...' : 'Connect Cardano Wallet'}</span>
                   </button>
                 ) : (
                   <span
@@ -518,11 +518,18 @@ export function ReportsPage({
                     <Wallet className="h-3.5 w-3.5" aria-hidden={true} />
                     <span>
                       {isTestnetReady
-                        ? `Testnet detected | Preprod expected (${walletSnapshot?.shortAddress})`
+                        ? `Cardano Preprod Connected (${walletSnapshot?.shortAddress})`
                         : walletSnapshot?.network.label || 'Unsupported Network — Switch Eternl to Preprod'}
                     </span>
                   </span>
                 )}
+
+                <a
+                  href="#published-reports"
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  View Published Reports
+                </a>
               </div>
             </div>
 
@@ -549,7 +556,7 @@ export function ReportsPage({
             )}
           </section>
 
-          {/* 2. Canonical Public Snapshot, Digest & Cardano Anchor Controls */}
+          {/* 2. Financial Summary, Publish Actions & Collapsed Technical Details */}
           {prepared && context && (
             <section className="surface-card rounded-xl p-6 space-y-5">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between border-b border-slate-100 pb-4">
@@ -559,25 +566,35 @@ export function ReportsPage({
                   </div>
                   <div>
                     <h3 className="font-display text-base font-bold text-[#0B1F3A]">
-                      Next Report Snapshot: v{prepared.reportVersion} ({prepared.reportReference})
+                      {prepared.snapshot.campaign.name} · Report v{prepared.reportVersion}
                     </h3>
                     <p className="mt-0.5 text-xs text-slate-600">
-                      Canonical schema <code className="font-mono">{prepared.snapshot.schemaVersion}</code> · Zero beneficiary PII · Zero private authentication fields
+                      {prepared.snapshot.campaign.isPublished
+                        ? 'Published on Public Portal'
+                        : 'Draft (unpublished)'}{' '}
+                      ·{' '}
+                      {matchingExistingAnchor
+                        ? `Verification: ${matchingExistingAnchor.confirmationStatus}`
+                        : 'Ready to publish & verify on Cardano Preprod'}
                     </p>
                   </div>
                 </div>
 
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-600/20">
                   <ShieldCheck className="h-3.5 w-3.5" aria-hidden={true} />
-                  <span>PII Exclusion &amp; 64B Metadata Verified</span>
+                  <span>
+                    {matchingExistingAnchor?.confirmationStatus === 'confirmed'
+                      ? 'Verified on Cardano Preprod'
+                      : 'Public Report Ready'}
+                  </span>
                 </span>
               </div>
 
-              {/* Snapshot Public Metrics Preview */}
+              {/* Financial & Distribution Summary */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-xl border border-slate-200/80 bg-[#F8F9FA] p-3.5">
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                    Funds Received
+                    Total Donations
                   </p>
                   <p className="mt-1 font-mono text-sm font-bold text-[#0B1F3A]">
                     {formatLKR(prepared.snapshot.financials.fundsReceived)}
@@ -593,13 +610,10 @@ export function ReportsPage({
                 </div>
                 <div className="rounded-xl border border-slate-200/80 bg-[#F8F9FA] p-3.5">
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                    Approved Public Items
+                    Remaining Balance
                   </p>
                   <p className="mt-1 font-mono text-sm font-bold text-[#0B3B2E]">
-                    {prepared.snapshot.approvedEvidence.length +
-                      prepared.snapshot.approvedExpenses.length +
-                      prepared.snapshot.approvedDistributions.length}{' '}
-                    items
+                    {formatLKR(prepared.snapshot.financials.remainingBalance)}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200/80 bg-[#F8F9FA] p-3.5">
@@ -609,65 +623,29 @@ export function ReportsPage({
                   <p className="mt-1 font-mono text-sm font-bold text-[#0B1F3A]">
                     {prepared.snapshot.financials.reportedUnitsDistributed.toLocaleString('en-US')}
                   </p>
-                </div>
-              </div>
-
-              {/* SHA-256 Digest + Cardano Label 100000 Metadata */}
-              <div className="rounded-xl border border-slate-200 bg-[#F8F9FA] p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-bold text-[#0B1F3A]">
-                    SHA-256 Canonical Report Digest
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    Across {prepared.snapshot.approvedDistributions.length} approved item(s)
                   </p>
-                  <button
-                    type="button"
-                    onClick={handleCopyHash}
-                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    {copiedHash ? (
-                      <>
-                        <Check className="h-3 w-3 text-emerald-700" aria-hidden={true} />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3 w-3" aria-hidden={true} />
-                        <span>Copy SHA-256</span>
-                      </>
-                    )}
-                  </button>
                 </div>
-
-                <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-[#0B1F3A] break-all">
-                  {prepared.reportHash}
-                </div>
-
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-600">
-                    Cardano Metadata Payload (Label {prepared.metadataLabel})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowCanonicalJson((prev) => !prev)}
-                    className="font-semibold text-[#0B3B2E] hover:underline"
-                  >
-                    {showCanonicalJson ? 'Hide Canonical Snapshot JSON' : 'Inspect Canonical Snapshot JSON'}
-                  </button>
-                </div>
-
-                <pre className="overflow-x-auto rounded-lg bg-[#0B1F3A] p-3 text-[11px] font-mono text-slate-100 leading-relaxed">
-                  {JSON.stringify(
-                    { [String(prepared.metadataLabel)]: prepared.metadataPayload },
-                    null,
-                    2,
-                  )}
-                </pre>
-
-                {showCanonicalJson && (
-                  <pre className="max-h-60 overflow-auto rounded-lg border border-slate-300 bg-white p-3 text-[11px] font-mono text-slate-800 leading-relaxed">
-                    {JSON.stringify(prepared.snapshot, null, 2)}
-                  </pre>
-                )}
               </div>
+
+              {prepared.snapshot.approvedDistributions.length > 0 && (
+                <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 text-xs">
+                  <p className="font-semibold text-slate-700 mb-1.5">
+                    Approved Distribution Breakdown (aggregate units across item types)
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {prepared.snapshot.approvedDistributions.map((d) => (
+                      <span
+                        key={d.id}
+                        className="rounded-md border border-slate-200 bg-[#F8F9FA] px-2.5 py-1 text-[11px] text-slate-700"
+                      >
+                        {d.description}: <strong className="font-mono">{d.quantity}</strong> units
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Duplicate Anchor Guardrail */}
               {matchingExistingAnchor && (
@@ -714,53 +692,7 @@ export function ReportsPage({
                 </div>
               )}
 
-              {/* Built Unsigned Transaction Summary */}
-              {builtTx && (
-                <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-[#0B1F3A]">
-                      Unsigned Anchor Transaction Inspection Summary
-                    </span>
-                    <span className="text-slate-600">
-                      Epoch {builtTx.epoch} · {builtTx.inputCount} UTxO(s) · {builtTx.outputCount} output (self change)
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
-                    <div className="rounded-lg border border-blue-100 bg-white p-3">
-                      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 block">
-                        Transaction Fee (Finalized CBOR)
-                      </span>
-                      <span className="mt-1 block font-mono font-bold text-[#0B1F3A]">
-                        {builtTx.finalFeeAda} ({builtTx.finalFeeLovelace} lovelace)
-                      </span>
-                      <span className="text-[10px] text-slate-500">
-                        Preliminary estimate: {builtTx.preliminaryFeeEstimateLovelace} lovelace
-                      </span>
-                    </div>
-                    <div className="rounded-lg border border-blue-100 bg-white p-3">
-                      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 block">
-                        Serialized Size
-                      </span>
-                      <span className="mt-1 block font-mono font-bold text-[#0B1F3A]">
-                        {builtTx.txSizeBytes} / {builtTx.maxTxSizeBytes.toLocaleString('en-US')} bytes
-                      </span>
-                    </div>
-                    <div className="rounded-lg border border-blue-100 bg-white p-3">
-                      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 block">
-                        Output Protection
-                      </span>
-                      <span className="mt-1 block font-bold text-emerald-900">
-                        0 ADA sent externally
-                      </span>
-                      <span className="text-[10px] text-slate-500">
-                        Change returned strictly to your wallet
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Explicit Build & Sign Buttons */}
+              {/* Primary Publish & Verify Actions */}
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
@@ -773,7 +705,7 @@ export function ReportsPage({
                   ) : (
                     <Hammer className="h-4 w-4" aria-hidden={true} />
                   )}
-                  <span>Build Report Anchor Transaction</span>
+                  <span>Prepare Report Anchor</span>
                 </button>
 
                 <button
@@ -787,7 +719,7 @@ export function ReportsPage({
                   ) : (
                     <Send className="h-4 w-4" aria-hidden={true} />
                   )}
-                  <span>Sign &amp; Submit Anchor via Eternl</span>
+                  <span>Publish &amp; Verify Report</span>
                 </button>
 
                 {onNavigateToSettings && (
@@ -800,18 +732,122 @@ export function ReportsPage({
                   </button>
                 )}
               </div>
+
+              {/* Collapsed Technical Verification Details */}
+              <details className="rounded-xl border border-slate-200 bg-[#F8F9FA] p-4">
+                <summary className="cursor-pointer text-xs font-semibold text-[#0B1F3A]">
+                  Technical Verification Details (SHA-256, Metadata Label {prepared.metadataLabel}, Snapshot JSON &amp; Tx)
+                </summary>
+                <div className="mt-4 space-y-4">
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-slate-700">
+                        SHA-256 Canonical Report Digest · Schema{' '}
+                        <code className="font-mono">{prepared.snapshot.schemaVersion}</code> ·{' '}
+                        <code className="font-mono">{prepared.reportReference}</code>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleCopyHash}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        {copiedHash ? (
+                          <>
+                            <Check className="h-3 w-3 text-emerald-700" aria-hidden={true} />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" aria-hidden={true} />
+                            <span>Copy SHA-256</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-[#0B1F3A] break-all">
+                      {prepared.reportHash}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-600">
+                        Cardano Metadata Payload (Label {prepared.metadataLabel})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowCanonicalJson((prev) => !prev)}
+                        className="font-semibold text-[#0B3B2E] hover:underline"
+                      >
+                        {showCanonicalJson ? 'Hide Canonical Snapshot JSON' : 'Inspect Canonical Snapshot JSON'}
+                      </button>
+                    </div>
+                    <pre className="overflow-x-auto rounded-lg bg-[#0B1F3A] p-3 text-[11px] font-mono text-slate-100 leading-relaxed">
+                      {JSON.stringify(
+                        { [String(prepared.metadataLabel)]: prepared.metadataPayload },
+                        null,
+                        2,
+                      )}
+                    </pre>
+                    {showCanonicalJson && (
+                      <pre className="max-h-60 overflow-auto rounded-lg border border-slate-300 bg-white p-3 text-[11px] font-mono text-slate-800 leading-relaxed">
+                        {JSON.stringify(prepared.snapshot, null, 2)}
+                      </pre>
+                    )}
+                  </div>
+
+                  {builtTx && (
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-3">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-[#0B1F3A]">
+                          Transaction Construction Details
+                        </span>
+                        <span className="text-slate-600">
+                          Epoch {builtTx.epoch} · {builtTx.inputCount} UTxO(s) · {builtTx.outputCount} output (self change)
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
+                        <div className="rounded-lg border border-blue-100 bg-white p-3">
+                          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 block">
+                            Transaction Fee (Finalized CBOR)
+                          </span>
+                          <span className="mt-1 block font-mono font-bold text-[#0B1F3A]">
+                            {builtTx.finalFeeAda} ({builtTx.finalFeeLovelace} lovelace)
+                          </span>
+                        </div>
+                        <div className="rounded-lg border border-blue-100 bg-white p-3">
+                          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 block">
+                            Serialized Size
+                          </span>
+                          <span className="mt-1 block font-mono font-bold text-[#0B1F3A]">
+                            {builtTx.txSizeBytes} / {builtTx.maxTxSizeBytes.toLocaleString('en-US')} bytes
+                          </span>
+                        </div>
+                        <div className="rounded-lg border border-blue-100 bg-white p-3">
+                          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 block">
+                            Output Protection
+                          </span>
+                          <span className="mt-1 block font-bold text-emerald-900">
+                            0 ADA sent externally
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </details>
             </section>
           )}
 
-          {/* 3. Anchored Report History & Independent On-Chain Confirmation */}
+          {/* 3. Published Reports & Verification History */}
           {context && (
-            <section className="surface-card rounded-xl p-6 space-y-4">
+            <section id="published-reports" className="surface-card rounded-xl p-6 space-y-4">
               <div className="border-b border-slate-100 pb-3">
                 <h3 className="font-display text-base font-bold text-[#0B1F3A]">
-                  Anchored Report Versions ({context.existingAnchors.length})
+                  Published Reports ({context.existingAnchors.length})
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Submissions are recorded as <code className="font-mono">submitted</code> first and promoted to <code className="font-mono">confirmed</code> only after independent Koios Preprod verification.
+                  Submissions are recorded as <code className="font-mono">submitted</code> first and promoted to <code className="font-mono">confirmed</code> after independent Koios Preprod verification.
                 </p>
               </div>
 
