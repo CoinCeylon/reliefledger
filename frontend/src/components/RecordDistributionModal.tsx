@@ -133,8 +133,6 @@ export function RecordDistributionModal({
     };
   }, [isOpen, isLockedToClaim, campaignId]);
 
-  if (!isOpen) return null;
-
   const activeCommitment =
     fulfillCommitment ||
     availableClaims.find((c) => c.id === selectedCommitmentId) ||
@@ -169,6 +167,8 @@ export function RecordDistributionModal({
       active = false;
     };
   }, [isOpen, activeCommitment?.id, activeCommitment?.campaignId]);
+
+  if (!isOpen) return null;
 
   const targetResolution = resolveDistributionTargetCampaign(
     campaigns,
