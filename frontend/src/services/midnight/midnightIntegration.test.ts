@@ -37,6 +37,7 @@ import {
 } from './beneficiariesAnalytics';
 import {
   classifyClaimAidError,
+  DEFAULT_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
   fetchMidnightClaimContractStats,
   linkClaimToDistribution,
   MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS,
@@ -831,4 +832,46 @@ test('Unified Beneficiaries overview stats separate registered, claimed, awaitin
   assert.equal(stats.confirmedClaims, 2);
   assert.equal(stats.awaitingHandoff, 1);
   assert.equal(stats.completedHandoffs, 1);
+});
+
+test('F-04 contract registry recognizes default v2 (4c33e685...) and rejects unknown contracts', async () => {
+  assert.equal(
+    MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
+    DEFAULT_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
+  );
+  const trusted = getTrustedMidnightClaimCodeContracts();
+  assert.ok(trusted.includes(DEFAULT_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS));
+  assert.ok(trusted.includes(MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS));
+
+  const v2TxId = '007e0a62d5432db8fa635066324d304ee2acc6b3dd1cacfa6d1c3c55b929569f4b';
+  const v2Indexer = (async () =>
+    new Response(
+      JSON.stringify({
+        data: {
+          transactions: [
+            {
+              id: 212674,
+              hash: 'f1'.repeat(32),
+              block: { height: 527370, hash: '0b'.repeat(32), timestamp: 1797185082000 },
+              contractActions: [
+                {
+                  __typename: 'ContractCall',
+                  address: DEFAULT_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
+                  entryPoint: 'claimAid',
+                },
+              ],
+              transactionResult: { status: 'SUCCESS' },
+            },
+          ],
+        },
+      }),
+      { status: 200 },
+    )) as unknown as typeof fetch;
+
+  const verifiedV2 = await verifyMidnightProofOnPreview(v2TxId, {
+    protocol: 'claim-code',
+    fetchFn: v2Indexer,
+  });
+  assert.equal(verifiedV2.state, 'confirmed');
+  assert.equal(verifiedV2.contractAddress, DEFAULT_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS);
 });

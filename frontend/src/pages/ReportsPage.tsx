@@ -254,7 +254,7 @@ export function ReportsPage({
       });
       setBuiltTx(built);
       setStatusNotice(
-        `Reserved ${activeReservation.reportReference} in Supabase and built unsigned transaction. Review the finalized CBOR fee, SHA-256 digest, and metadata payload before clicking Sign & Submit via Eternl.`,
+        `Reserved ${activeReservation.reportReference} and built the unsigned transaction. Review the transaction fee, SHA-256 digest, and metadata payload before signing via Eternl.`,
       );
     } catch (err) {
       if (activeReservation) {
@@ -294,7 +294,7 @@ export function ReportsPage({
         setReservedAnchor(null);
         setBuiltTx(null);
         setStatusNotice(
-          `${result.message} Reservation ${reservedAnchor.reportReference} was cleanly cancelled in Supabase.`,
+          `${result.message} Reservation ${reservedAnchor.reportReference} was cleanly cancelled.`,
         );
         await loadReportContext();
         return;
@@ -438,7 +438,7 @@ export function ReportsPage({
                 NGO Authentication Required for Report Hash Anchoring
               </h3>
               <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                Real report hash anchoring persists versioned approved snapshots into PostgreSQL (with RLS) and anchors SHA-256 digests onto Cardano Preprod via Eternl. Sign in with your NGO account to generate and anchor live campaign reports.
+                Financial report anchoring saves versioned approved snapshots and anchors SHA-256 digests onto Cardano Preprod via Eternl. Sign in with your organisation account to generate and anchor live campaign reports.
               </p>
             </div>
           </div>
@@ -643,7 +643,7 @@ export function ReportsPage({
 
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-slate-600">
-                    Cardano Metadata Payload (CIP-10 temporary label {prepared.metadataLabel})
+                    Cardano Metadata Payload (Label {prepared.metadataLabel})
                   </span>
                   <button
                     type="button"
@@ -796,7 +796,7 @@ export function ReportsPage({
                     onClick={onNavigateToSettings}
                     className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
-                    Open Wallet &amp; Test Tx Settings
+                    Open Wallet Settings
                   </button>
                 )}
               </div>

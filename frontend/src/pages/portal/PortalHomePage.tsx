@@ -163,7 +163,7 @@ export function PortalHomePage() {
             <div className="flex items-start gap-2.5 min-w-0">
               <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden={true} />
               <div className="min-w-0">
-                <p className="font-semibold">Could not load live public records from Supabase</p>
+                <p className="font-semibold">Could not load live public records</p>
                 <p className="text-xs mt-1 text-red-700 break-words">{error}</p>
               </div>
             </div>

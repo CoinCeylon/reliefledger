@@ -133,7 +133,7 @@ export function PublicDonationPanel({
               </p>
               <p className="text-emerald-900">
                 Thank you for testing transparent relief inflows. Your simulated contribution of{' '}
-                <strong className="font-mono">{formatLKR(receipt.donation.amount)}</strong> has been recorded in PostgreSQL.
+                <strong className="font-mono">{formatLKR(receipt.donation.amount)}</strong> has been recorded as a simulated contribution.
               </p>
               <p className="font-mono text-[11px] bg-white/80 rounded px-2 py-1 border border-emerald-200/80 inline-block mt-1">
                 Ref: {receipt.donation.donationReference}

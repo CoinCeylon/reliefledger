@@ -14,8 +14,10 @@ import { RecordDistributionModal } from './components/RecordDistributionModal';
 import {
   INITIAL_ACTIVITIES,
   INITIAL_CAMPAIGNS,
+  INITIAL_DISTRIBUTIONS,
+  INITIAL_DONATIONS,
+  INITIAL_EXPENSES,
   ORGANISATION_PROFILE,
-  SAMPLE_NOTIFICATIONS,
 } from './data/mockData';
 import { Dashboard } from './pages/Dashboard';
 import { CampaignsPage } from './pages/CampaignsPage';
@@ -62,6 +64,7 @@ import {
   fetchExpenses,
   recordExpense,
 } from './services/expenseService';
+import type { BeneficiaryCommitment } from './services/midnight/midnightClaimCodeService';
 import {
   fetchDistributions,
   recordDistribution,
@@ -108,9 +111,9 @@ function loadDemoSandboxData(): DemoSandboxSnapshot {
   }
   return {
     campaigns: INITIAL_CAMPAIGNS,
-    donations: [],
-    expenses: [],
-    distributions: [],
+    donations: INITIAL_DONATIONS,
+    expenses: INITIAL_EXPENSES,
+    distributions: INITIAL_DISTRIBUTIONS,
     activities: INITIAL_ACTIVITIES,
   };
 }
@@ -124,11 +127,11 @@ export default function App() {
 
   // Core domain state
   const [campaigns, setCampaigns] = useState<Campaign[]>(INITIAL_CAMPAIGNS);
-  const [donations, setDonations] = useState<DonationRecord[]>([]);
-  const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
-  const [distributions, setDistributions] = useState<DistributionRecord[]>([]);
+  const [donations, setDonations] = useState<DonationRecord[]>(INITIAL_DONATIONS);
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>(INITIAL_EXPENSES);
+  const [distributions, setDistributions] = useState<DistributionRecord[]>(INITIAL_DISTRIBUTIONS);
   const [activities, setActivities] = useState<ActivityRecord[]>(INITIAL_ACTIVITIES);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(SAMPLE_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
 
   // Auth & Multi-tenant org state
   const [currentUser, setCurrentUser] = useState<UserSession | null>(null);
@@ -146,6 +149,8 @@ export default function App() {
   const [isRecordExpenseOpen, setIsRecordExpenseOpen] = useState(false);
   const [isRecordDistributionOpen, setIsRecordDistributionOpen] = useState(false);
   const [quickCampaignId, setQuickCampaignId] = useState<string | undefined>(undefined);
+  const [fulfillCommitment, setFulfillCommitment] = useState<BeneficiaryCommitment | null>(null);
+  const [commitmentsVersion, setCommitmentsVersion] = useState(0);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
   const [campaignToDelete, setCampaignToDelete] = useState<Campaign | null>(null);
   const [campaignToEditImage, setCampaignToEditImage] = useState<Campaign | null>(null);
@@ -438,7 +443,7 @@ export default function App() {
     setActiveSection('overview');
     setSearchQuery('');
     setStatusMessage(
-      `Campaign "${payload.name}" added to Demo Sandbox (temporary local preview — sign in with Supabase to persist across refresh).`,
+      `Campaign "${payload.name}" added to Demo Sandbox (temporary local preview — sign in to persist across refresh).`,
     );
   };
 
@@ -1053,8 +1058,10 @@ export default function App() {
               <BeneficiariesPage
                 campaigns={campaignsWithUnits}
                 distributions={distributions}
-                onOpenRecordDistribution={(campaignId) => {
+                refreshKey={commitmentsVersion}
+                onOpenRecordDistribution={(campaignId, commitment) => {
                   setQuickCampaignId(campaignId);
+                  setFulfillCommitment(commitment ?? null);
                   setIsRecordDistributionOpen(true);
                 }}
                 onNavigateToCampaigns={() => setActiveSection('campaigns')}
@@ -1065,8 +1072,10 @@ export default function App() {
               <BeneficiariesPage
                 campaigns={campaignsWithUnits}
                 distributions={distributions}
-                onOpenRecordDistribution={(campaignId) => {
+                refreshKey={commitmentsVersion}
+                onOpenRecordDistribution={(campaignId, commitment) => {
                   setQuickCampaignId(campaignId);
+                  setFulfillCommitment(commitment ?? null);
                   setIsRecordDistributionOpen(true);
                 }}
                 onNavigateToCampaigns={() => setActiveSection('campaigns')}
@@ -1131,9 +1140,18 @@ export default function App() {
         onClose={() => {
           setIsRecordDistributionOpen(false);
           setQuickCampaignId(undefined);
+          setFulfillCommitment(null);
         }}
         campaigns={campaigns}
         defaultCampaignId={quickCampaignId}
+        fulfillCommitment={fulfillCommitment}
+        onFulfillSuccess={async () => {
+          if (currentOrgId) {
+            await refreshLiveWorkspace(currentOrgId);
+          }
+          setCommitmentsVersion((v) => v + 1);
+          setStatusMessage('Aid handoff recorded and linked to the confirmed beneficiary claim.');
+        }}
         onRecordDistribution={handleRecordDistribution}
       />
 

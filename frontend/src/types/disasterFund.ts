@@ -76,6 +76,8 @@ export interface PublicCampaign {
   distributionProgress: number;
   reportedUnitsDistributed: number;
   donationCount?: number;
+  verifiedClaimCount?: number;
+  fulfilledClaimCount?: number;
   status: CampaignStatus;
   startDate: string | null;
   endDate: string | null;

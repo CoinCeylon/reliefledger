@@ -1,8 +1,6 @@
 import { ArrowLeft, Database, Lock, ShieldCheck } from 'lucide-react';
 import type { OrganisationProfile } from '../types/disasterFund';
 import { WalletConnect } from '../components/cardano/WalletConnect';
-import { MetadataTestTxPanel } from '../components/cardano/MetadataTestTxPanel';
-import { MidnightWalletConnect } from '../components/midnight/MidnightWalletConnect';
 
 interface SettingsPageProps {
   organisation: OrganisationProfile;
@@ -27,13 +25,13 @@ export function SettingsPage({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-xs font-medium text-slate-500">
-            Governance &amp; Trust · Blockchain Integration &amp; Settings
+            Organisation &amp; Wallet Settings
           </p>
           <h2 className="mt-1 font-display text-2xl font-bold tracking-tight text-slate-950">
             Organisation Settings
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Manage Eternl Preprod wallet connectivity and review DisasterFund security and transparency safeguards.
+            Manage Eternl wallet connectivity for financial report anchoring and review organisation safeguards.
           </p>
         </div>
 
@@ -47,12 +45,10 @@ export function SettingsPage({
         </button>
       </div>
 
-      {/* Cardano & Midnight Wallets (Authenticated NGO staff only) */}
+      {/* Cardano Wallet (Authenticated NGO staff only) */}
       {isAuthenticated ? (
         <div className="space-y-6">
           <WalletConnect />
-          <MetadataTestTxPanel />
-          <MidnightWalletConnect />
         </div>
       ) : (
         <section className="surface-card rounded-xl p-6 space-y-4">
@@ -65,7 +61,7 @@ export function SettingsPage({
                 NGO Authentication Required for Cardano Wallet Connection
               </h3>
               <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                You are currently viewing the temporary Demo Sandbox. Sign in with your Supabase NGO account to access Eternl Preprod wallet connection controls. Public portal visitors and logged-out browsers never access wallet management.
+                You are currently viewing the Demo Sandbox. Sign in with your organisation account to access Eternl wallet controls for financial report anchoring. Public portal visitors never access wallet management.
               </p>
             </div>
           </div>
@@ -91,7 +87,7 @@ export function SettingsPage({
             Workspace &amp; Platform Status
           </h3>
           <p className="mt-0.5 text-xs text-slate-500">
-            Active organisation configuration and roadmap phase boundaries
+            Active organisation configuration and privacy safeguards
           </p>
         </div>
 

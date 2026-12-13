@@ -42,7 +42,8 @@ import {
 interface BeneficiariesPageProps {
   campaigns: Campaign[];
   distributions: DistributionRecord[];
-  onOpenRecordDistribution: (campaignId?: string) => void;
+  refreshKey?: number;
+  onOpenRecordDistribution: (campaignId?: string, commitment?: BeneficiaryCommitment) => void;
   onNavigateToCampaigns: () => void;
   onNavigateToSettings: () => void;
   onReturnToOverview: () => void;
@@ -51,6 +52,7 @@ interface BeneficiariesPageProps {
 export function BeneficiariesPage({
   campaigns,
   distributions,
+  refreshKey = 0,
   onOpenRecordDistribution,
   onNavigateToCampaigns,
   onNavigateToSettings,
@@ -93,7 +95,7 @@ export function BeneficiariesPage({
 
   useEffect(() => {
     void loadCommitments();
-  }, [loadCommitments]);
+  }, [loadCommitments, refreshKey]);
 
   const handleRegisterAnonymousBeneficiary = async () => {
     if (!regCampaignId) {
@@ -591,7 +593,7 @@ export function BeneficiariesPage({
                       {row.claimStatus === 'claimed' && (
                         <button
                           type="button"
-                          onClick={() => onOpenRecordDistribution(row.campaignId || undefined)}
+                          onClick={() => onOpenRecordDistribution(row.campaignId || undefined, row)}
                           className="rounded-lg bg-[#0B3B2E] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#082C22]"
                         >
                           Record aid handoff
