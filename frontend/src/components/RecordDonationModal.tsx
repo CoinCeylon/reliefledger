@@ -108,7 +108,7 @@ export function RecordDonationModal({
                 Record Simulated Donation
               </h2>
               <p className="text-xs text-slate-500">
-                Log donor inflow to campaign funds (persisted in PostgreSQL)
+                Log a simulated donor contribution to campaign funds
               </p>
             </div>
           </div>
@@ -196,7 +196,7 @@ export function RecordDonationModal({
           </div>
 
           <p className="rounded-xl bg-[#F6F7F9] p-3 text-xs text-slate-600 leading-relaxed ring-1 ring-inset ring-slate-900/[0.05]">
-            Notice: In this milestone, all donations are simulated demonstration records. Funds received by the selected campaign will be automatically updated in PostgreSQL.
+            Demo donation. No payment will be processed. Campaign totals update automatically for demonstration tracking.
           </p>
 
           <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">

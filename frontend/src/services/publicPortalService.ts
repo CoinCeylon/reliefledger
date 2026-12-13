@@ -9,6 +9,7 @@ import type {
   PublicSimulatedDonationResponse,
 } from '../types/disasterFund';
 import { formatDisplayDate, roundLkrValue } from '../utils/formatters';
+import { mapDbReportAnchorRow } from './cardano/reportAnchorService';
 
 function formatPublicDate(isoDate?: string | null): string {
   return formatDisplayDate(isoDate);
@@ -43,6 +44,23 @@ function mapPublicCampaign(row: any): PublicCampaign {
     createdAt: formatPublicDate(row.created_at),
     cardanoReferenceId: row.cardano_reference_id || null,
     midnightPolicyId: row.midnight_policy_id || null,
+    verificationSummary:
+      row.verification_summary &&
+      typeof row.verification_summary === 'object' &&
+      row.verification_summary.cardano_tx_hash
+        ? {
+            status: row.verification_summary.status,
+            reportVersion: Number(row.verification_summary.report_version) || 1,
+            reportReference: String(row.verification_summary.report_reference || ''),
+            cardanoTxHash: String(row.verification_summary.cardano_tx_hash).toLowerCase(),
+            confirmations: Number(row.verification_summary.confirmations) || 0,
+            submittedAt: String(row.verification_summary.submitted_at || ''),
+            verifiedAt: row.verification_summary.verified_at
+              ? String(row.verification_summary.verified_at)
+              : null,
+            hasLiveChanges: Boolean(row.verification_summary.has_live_changes),
+          }
+        : null,
   };
 }
 
@@ -205,6 +223,9 @@ export async function fetchPublicCampaignDetail(campaignId: string): Promise<{
           : [],
         recentDonations: Array.isArray(data.recent_donations)
           ? data.recent_donations.map(mapPublicDonation)
+          : [],
+        reportAnchors: Array.isArray(data.report_anchors)
+          ? data.report_anchors.map(mapDbReportAnchorRow)
           : [],
       },
       error: null,

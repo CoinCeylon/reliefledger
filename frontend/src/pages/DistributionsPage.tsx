@@ -74,7 +74,7 @@ export function DistributionsPage({
             {distributions.length} batches
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Field delivery milestones recorded in PostgreSQL
+            Field delivery milestones recorded
           </p>
         </div>
 

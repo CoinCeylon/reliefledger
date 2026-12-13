@@ -13,7 +13,6 @@ import {
   PackageCheck,
   Receipt,
   RefreshCw,
-  ShieldCheck,
 } from 'lucide-react';
 import type {
   PublicCampaignDetail,
@@ -30,6 +29,11 @@ import {
 import { navigateTo } from '../../utils/router';
 import { CampaignImage } from '../../components/portal/CampaignImage';
 import { PublicDonationPanel } from '../../components/portal/PublicDonationPanel';
+import { PublicReportVerificationPanel } from '../../components/portal/PublicReportVerificationPanel';
+import {
+  verifyMidnightProofOnPreview,
+  type MidnightPublicVerificationResult,
+} from '../../services/midnight/midnightPublicVerification';
 
 interface PortalCampaignDetailPageProps {
   campaignId: string;
@@ -50,6 +54,36 @@ export function PortalCampaignDetailPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [midnightVerifications, setMidnightVerifications] = useState<
+    Record<string, MidnightPublicVerificationResult>
+  >({});
+
+  const verifyDistributionsOnMidnight = useCallback(
+    async (distributions: PublicCampaignDetail['publicDistributions']) => {
+      const withProofs = distributions.filter((d) => Boolean(d.midnightProofRef));
+      if (withProofs.length === 0) return;
+      const refCounts = new Map<string, number>();
+      for (const d of withProofs) {
+        const key = (d.midnightProofRef || '').trim();
+        refCounts.set(key, (refCounts.get(key) || 0) + 1);
+      }
+      const results = await Promise.all(
+        withProofs.map(async (d) => {
+          const key = (d.midnightProofRef || '').trim();
+          const isReusedReference = (refCounts.get(key) || 0) > 1;
+          return [
+            d.id,
+            await verifyMidnightProofOnPreview(d.midnightProofRef, { isReusedReference }),
+          ] as const;
+        }),
+      );
+      setMidnightVerifications((prev) => ({
+        ...prev,
+        ...Object.fromEntries(results),
+      }));
+    },
+    [],
+  );
 
   const loadDetail = useCallback(async (silent = false) => {
     if (!silent) {
@@ -62,10 +96,13 @@ export function PortalCampaignDetailPage({
     setDetail(res.data);
     setError(res.error);
     setNotFound(Boolean(res.notFound));
+    if (res.data?.publicDistributions) {
+      void verifyDistributionsOnMidnight(res.data.publicDistributions);
+    }
     if (!silent) {
       setLoading(false);
     }
-  }, [campaignId]);
+  }, [campaignId, verifyDistributionsOnMidnight]);
 
   useEffect(() => {
     loadDetail();
@@ -255,7 +292,7 @@ export function PortalCampaignDetailPage({
                   Financial Transparency
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Organisation-reported totals persisted in PostgreSQL
+                  Organisation-reported financial totals
                 </p>
               </div>
               <span className="inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700">
@@ -378,23 +415,155 @@ export function PortalCampaignDetailPage({
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                   Approved Public Field Updates
                 </h3>
-                {publicDistributions.map((dist) => (
-                  <div
-                    key={dist.id}
-                    className="flex flex-col gap-2 rounded-lg border border-slate-200/80 bg-[#F8F9FA] p-4 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div>
-                      <p className="text-sm font-semibold text-[#0B1F3A]">{dist.description}</p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        Dispatched {dist.distributionDate}
-                        {dist.evidenceReference ? ` · Ref: ${dist.evidenceReference}` : ''}
+                {publicDistributions.map((dist) => {
+                  const verified = midnightVerifications[dist.id];
+                  const state = dist.midnightProofRef
+                    ? verified?.state || 'verifying'
+                    : 'none';
+                  const badgeStyle =
+                    state === 'confirmed'
+                      ? 'bg-emerald-50 text-emerald-900 ring-emerald-600/20'
+                      : state === 'invalid'
+                        ? 'bg-red-50 text-red-900 ring-red-600/25'
+                        : 'bg-amber-50 text-amber-900 ring-amber-600/25';
+                  const badgeLabel =
+                    state === 'confirmed'
+                      ? `Indexer Confirmed (Block #${verified?.blockHeight ?? '—'})`
+                      : state === 'invalid'
+                        ? 'Invalid / Unverified Reference'
+                        : state === 'pending'
+                          ? 'Pending Preview Confirmation'
+                          : state === 'unavailable'
+                            ? 'Midnight Indexer Unavailable'
+                            : state === 'local-only'
+                              ? 'Local Privacy Proof (Not On-Chain)'
+                              : 'Verifying via Midnight Indexer...';
+
+                  return (
+                    <div
+                      key={dist.id}
+                      className="flex flex-col gap-2 rounded-lg border border-slate-200/80 bg-[#F8F9FA] p-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <p className="text-sm font-semibold text-[#0B1F3A]">{dist.description}</p>
+                        <p className="text-xs text-slate-500">
+                          Dispatched {dist.distributionDate}
+                          {dist.evidenceReference ? ` · Ref: ${dist.evidenceReference}` : ''}
+                        </p>
+                        {dist.midnightProofRef && (
+                          <div className="space-y-1 pt-0.5 text-[11px]">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ring-1 ring-inset ${badgeStyle}`}
+                              >
+                                <Lock className="h-3 w-3" aria-hidden={true} />
+                                <span>{badgeLabel}</span>
+                              </span>
+                              {state === 'unavailable' && (
+                                <button
+                                  type="button"
+                                  onClick={() => void verifyDistributionsOnMidnight([dist])}
+                                  className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-[#0B1F3A] hover:bg-slate-50"
+                                >
+                                  <RefreshCw className="h-2.5 w-2.5" aria-hidden={true} />
+                                  <span>Retry</span>
+                                </button>
+                              )}
+                            </div>
+                            {verified && (
+                              <p className="text-[11px] text-slate-600">{verified.summary}</p>
+                            )}
+                            <details className="text-[11px] text-slate-500">
+                              <summary className="cursor-pointer font-medium text-slate-600 hover:text-[#0B1F3A]">
+                                Technical Proof Details
+                              </summary>
+                              <div className="mt-1 space-y-0.5 font-mono break-all rounded bg-white p-2 border border-slate-200">
+                                <div>Ref: {dist.midnightProofRef}</div>
+                                {verified?.txIdentifier && (
+                                  <div>Submitted Tx ID: {verified.txIdentifier}</div>
+                                )}
+                                {verified?.txHash && <div>Indexer Tx Hash: {verified.txHash}</div>}
+                                {verified?.entryPoint && (
+                                  <div>Entry Point: {verified.entryPoint}</div>
+                                )}
+                                {verified?.contractAddress && (
+                                  <div>Contract: {verified.contractAddress}</div>
+                                )}
+                              </div>
+                            </details>
+                          </div>
+                        )}
+                      </div>
+                      <span className="shrink-0 self-start rounded-md bg-white px-3 py-1 font-mono text-xs font-bold text-[#0B3B2E] border border-slate-200 tabular-nums">
+                        {dist.quantity.toLocaleString()} units
+                      </span>
+                    </div>
+                  );
+                })}
+                {(() => {
+                  const onChainCount = publicDistributions.filter(
+                    (d) => midnightVerifications[d.id]?.state === 'confirmed',
+                  ).length;
+                  const localOnlyCount = publicDistributions.filter(
+                    (d) => midnightVerifications[d.id]?.state === 'local-only',
+                  ).length;
+                  const unverifiedCount = publicDistributions.filter((d) => {
+                    const st = midnightVerifications[d.id]?.state;
+                    return Boolean(d.midnightProofRef) && (st === 'invalid' || st === 'pending' || st === 'unavailable');
+                  }).length;
+
+                  return (
+                    <div className="mt-4 rounded-xl border border-slate-200 bg-[#F8F9FA] p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Lock className="h-4 w-4 text-[#0B1F3A]" aria-hidden={true} />
+                          <h4 className="text-xs font-bold uppercase tracking-wide text-[#0B1F3A]">
+                            Midnight Privacy &amp; Eligibility Verification
+                          </h4>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-900 border border-emerald-200">
+                            {onChainCount} Indexer Confirmed
+                          </span>
+                          {localOnlyCount > 0 && (
+                            <span className="rounded-full bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-900 border border-amber-200">
+                              {localOnlyCount} Local Proof Only
+                            </span>
+                          )}
+                          {unverifiedCount > 0 && (
+                            <span className="rounded-full bg-red-50 px-2.5 py-0.5 font-semibold text-red-900 border border-red-200">
+                              {unverifiedCount} Unverified / Pending
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
+                        <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+                          <span className="text-[11px] text-slate-500 block">
+                            Campaign Eligibility Policy
+                          </span>
+                          <code className="font-mono text-[11px] font-semibold text-[#0B1F3A] break-all">
+                            {campaign.midnightPolicyId || 'Not registered yet'}
+                          </code>
+                        </div>
+                        <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+                          <span className="text-[11px] text-slate-500 block">
+                            Dual-Chain Responsibility
+                          </span>
+                          <span className="text-[11px] text-slate-700">
+                            <strong>Cardano</strong> verifies financial report integrity ·{' '}
+                            <strong>Midnight</strong> verifies beneficiary eligibility with zero PII.
+                          </span>
+                        </div>
+                      </div>
+
+                      <p className="text-[11px] leading-relaxed text-slate-500">
+                        Beneficiary names, national IDs, phone numbers, and addresses are never stored on-chain or in public records. Note: cryptographic proofs verify eligibility rules and report integrity, not physical aid delivery.
                       </p>
                     </div>
-                    <span className="shrink-0 self-start rounded-md bg-white px-3 py-1 font-mono text-xs font-bold text-[#0B3B2E] border border-slate-200 tabular-nums">
-                      {dist.quantity.toLocaleString()} units
-                    </span>
-                  </div>
-                ))}
+                  );
+                })()}
               </div>
             ) : (
               <p className="mt-5 rounded-lg bg-[#F6F7F9] p-4 text-xs text-slate-600">
@@ -494,44 +663,12 @@ export function PortalCampaignDetailPage({
             )}
           </section>
 
-          {/* 5. Blockchain Readiness (Cardano & Midnight) */}
-          <section
-            aria-label="Blockchain verification readiness"
-            className="surface-card rounded-xl p-6"
-          >
-            <div className="flex items-start gap-3">
-              <ShieldCheck className="h-5 w-5 shrink-0 text-[#0B3B2E] mt-0.5" aria-hidden={true} />
-              <div className="flex-1 space-y-3">
-                <div>
-                  <h2 className="font-display text-base font-bold text-[#0B1F3A]">
-                    Blockchain Verification &amp; Privacy Readiness (Phase 3)
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                    Cardano anchoring and Midnight zero-knowledge beneficiary privacy proofs will be enabled in the next milestone. No synthetic hashes are generated before real anchoring.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
-                  <div className="rounded-lg border border-slate-200 bg-[#F8F9FA] p-3.5">
-                    <span className="font-semibold text-slate-500 block">
-                      Cardano Transaction Reference
-                    </span>
-                    <span className="mt-1 block font-mono font-semibold text-[#0B1F3A]">
-                      {campaign.cardanoReferenceId || 'Pending — Not yet anchored'}
-                    </span>
-                  </div>
-                  <div className="rounded-lg border border-slate-200 bg-[#F8F9FA] p-3.5">
-                    <span className="font-semibold text-slate-500 block">
-                      Midnight Eligibility Proof Status
-                    </span>
-                    <span className="mt-1 block font-mono font-semibold text-[#0B1F3A]">
-                      {campaign.midnightPolicyId || 'Pending — Off-chain private protection active'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
+          {/* 5. Public Report Hash Anchoring & Cardano Preprod Verification */}
+          <PublicReportVerificationPanel
+            campaign={campaign}
+            reportAnchors={detail.reportAnchors ?? []}
+            liveApprovedRecordCount={detail.approvedEvidence.length}
+          />
 
           {/* 6. Recent Non-PII Contributions */}
           <section

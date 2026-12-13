@@ -71,7 +71,7 @@ export function ExpensesPage({
             {expenses.length}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            PostgreSQL records backed by invoice references
+            Expense records backed by invoice references
           </p>
         </div>
 

@@ -153,7 +153,7 @@ export function CreateCampaignModal({
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
               {isLiveDb
-                ? 'Saves a new relief campaign to Supabase PostgreSQL (no blockchain transaction yet).'
+                ? 'Create a new relief campaign for your organization.'
                 : 'Adds a new demonstration campaign to local Demo Sandbox state.'}
             </p>
           </div>

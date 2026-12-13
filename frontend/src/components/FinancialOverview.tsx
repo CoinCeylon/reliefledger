@@ -38,7 +38,7 @@ export function FinancialOverview({ summary, campaigns, isLiveDb = false }: Fina
           <p className="text-xs text-slate-500 mt-0.5">
             Reconciled across {campaigns.length}{' '}
             {campaigns.length === 1 ? 'campaign' : 'campaigns'} ({summary.activeCampaignCount} active) ·{' '}
-            {isLiveDb ? 'Live PostgreSQL totals' : 'Demo figures'}
+            {isLiveDb ? 'Reconciled organization totals' : 'Demo figures'}
           </p>
         </div>
         <p className="text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap shrink-0">

@@ -82,8 +82,8 @@ export function Dashboard({
           <p className="text-xs font-medium text-slate-500">
             {formattedDate} <span aria-hidden="true">·</span>{' '}
             {isLiveDb
-              ? 'Connected to Supabase PostgreSQL'
-              : 'Demo Sandbox · Temporary local preview (Sign in to save to PostgreSQL)'}
+              ? 'Organization Operations Workspace'
+              : 'Demo Sandbox · Sign in to save organization records'}
           </p>
           <h2 className="mt-1.5 font-display text-[26px] sm:text-[28px] font-extrabold tracking-tight text-slate-950 leading-tight">
             Good morning, Administrator
@@ -295,8 +295,8 @@ export function Dashboard({
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 {isLiveDb
-                  ? 'Recorded operational ledger · PostgreSQL'
-                  : 'Fictional sample activity · Demo Sandbox'}
+                  ? 'Recorded operational ledger'
+                  : 'Sample activity · Demo Sandbox'}
               </p>
             </div>
             <span className="text-xs font-mono text-slate-400 tabular-nums shrink-0">

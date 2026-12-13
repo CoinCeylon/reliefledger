@@ -17,7 +17,7 @@ export const ORGANISATION_PROFILE: OrganisationProfile = {
   administratorName: 'Demo Administrator',
   administratorRole: 'Operations Coordinator',
   administratorInitials: 'HR',
-  registrationNote: 'Demo workspace · Fictional figures for UniHack 2026 MVP',
+  registrationNote: 'Demo workspace · Sample relief figures',
 };
 
 export const INITIAL_CAMPAIGNS: Campaign[] = [

@@ -82,7 +82,7 @@ export function CampaignDetailsModal({
                 {campaign.isPublished ? 'Published on Portal' : 'Private Draft'}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{campaign.organizationId ? 'PostgreSQL verified record' : 'Demo campaign record'}</span>
+              <span>{campaign.organizationId ? 'Organization record' : 'Demo campaign record'}</span>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1">
                 <Calendar className="h-3.5 w-3.5" aria-hidden={true} />
@@ -228,14 +228,14 @@ export function CampaignDetailsModal({
               />
               <div className="space-y-1.5 text-xs text-slate-600 leading-relaxed">
                 <p className="font-semibold text-slate-900">
-                  Verification &amp; Privacy Architecture (Phase 2 Integration)
+                  Verification &amp; Privacy Architecture
                 </p>
                 <p>
                   <strong className="font-medium text-slate-800">Cardano public reference:</strong>{' '}
                   {campaign.cardanoReferenceId ??
                     (campaign.organizationId
-                      ? 'Not yet anchored on Cardano — off-chain PostgreSQL record active.'
-                      : 'Not yet anchored — local frontend demo record only.')}
+                      ? 'Not yet anchored on Cardano.'
+                      : 'Not yet anchored — local demo record only.')}
                 </p>
                 <p>
                   <strong className="font-medium text-slate-800">Midnight beneficiary privacy:</strong>{' '}

@@ -1,4 +1,4 @@
-import { ArrowRight, MapPin } from 'lucide-react';
+import { ArrowRight, Clock, FileEdit, MapPin, ShieldCheck } from 'lucide-react';
 import type { PublicCampaign } from '../../types/disasterFund';
 import {
   calculateFundingProgress,
@@ -6,6 +6,7 @@ import {
   formatLKR,
   getCampaignStatusBadgeClass,
 } from '../../utils/formatters';
+import { deriveCampaignCardBadge } from '../../services/cardano/publicVerificationUx';
 import { navigateTo } from '../../utils/router';
 import { CampaignImage } from './CampaignImage';
 
@@ -19,6 +20,7 @@ export function PublicCampaignCard({ campaign }: PublicCampaignCardProps) {
     campaign.fundingTarget,
   );
   const distributionBarWidth = clampPercentage(campaign.distributionProgress);
+  const verificationBadge = deriveCampaignCardBadge(campaign);
 
   return (
     <article className="surface-card-interactive flex flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-white">
@@ -49,6 +51,30 @@ export function PublicCampaignCard({ campaign }: PublicCampaignCardProps) {
           <p className="mt-0.5 text-xs font-medium text-slate-500">
             {campaign.organizationName}
           </p>
+
+          {verificationBadge && (
+            <div className="mt-2">
+              <span
+                title={verificationBadge.title}
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${
+                  verificationBadge.kind === 'verified'
+                    ? 'bg-emerald-50 text-emerald-900 ring-emerald-600/20'
+                    : verificationBadge.kind === 'updated'
+                      ? 'bg-sky-50 text-sky-900 ring-sky-600/20'
+                      : 'bg-amber-50 text-amber-900 ring-amber-600/25'
+                }`}
+              >
+                {verificationBadge.kind === 'verified' ? (
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-700" aria-hidden={true} />
+                ) : verificationBadge.kind === 'updated' ? (
+                  <FileEdit className="h-3.5 w-3.5 shrink-0 text-sky-700" aria-hidden={true} />
+                ) : (
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden={true} />
+                )}
+                <span>{verificationBadge.label}</span>
+              </span>
+            </div>
+          )}
 
           <p className="mt-2.5 line-clamp-2 text-sm text-slate-600 leading-relaxed">
             {campaign.description}

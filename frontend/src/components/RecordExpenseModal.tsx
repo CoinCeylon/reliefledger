@@ -117,7 +117,7 @@ export function RecordExpenseModal({
                 Record Relief Expense
               </h2>
               <p className="text-xs text-slate-500">
-                Log procurement, freight, or field disbursements (persisted in PostgreSQL)
+                Log procurement, freight, or field disbursements
               </p>
             </div>
           </div>

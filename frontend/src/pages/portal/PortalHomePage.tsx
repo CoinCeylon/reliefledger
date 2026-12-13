@@ -261,7 +261,7 @@ export function PortalHomePage() {
                 step: '02',
                 title: 'Supporters contribute',
                 detail:
-                  'Donors browse live campaigns and record simulated LKR contributions (prototype phase) that immediately update campaign totals.',
+                  'Donors browse active campaigns and record simulated LKR contributions that immediately update campaign totals.',
               },
               {
                 step: '03',
@@ -273,7 +273,7 @@ export function PortalHomePage() {
                 step: '04',
                 title: 'Public records & evidence improve transparency',
                 detail:
-                  'Approved receipts, field reports, and future blockchain anchors allow anyone to inspect reported balances without exposing beneficiary identities.',
+                  'Approved receipts, field reports, and blockchain anchors allow anyone to inspect reported balances without exposing beneficiary identities.',
               },
             ].map((item) => (
               <div
@@ -316,7 +316,7 @@ export function PortalHomePage() {
                 </h3>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                Campaign targets, expense totals, and distribution unit counts are entered by authenticated NGO coordinators and stored in PostgreSQL. They reflect the organisation&apos;s own operational ledger.
+                Campaign targets, expense totals, and distribution unit counts are entered by authenticated NGO coordinators and reflect the organisation&apos;s own operational ledger.
               </p>
             </div>
 
@@ -336,7 +336,7 @@ export function PortalHomePage() {
               <div className="flex items-center gap-2.5 text-[#0B1F3A]">
                 <Lock className="h-5 w-5 text-[#0B3B2E]" aria-hidden={true} />
                 <h3 className="font-display text-base font-bold">
-                  3. Blockchain-Anchored Records (Phase 3 Readiness)
+                  3. Blockchain-Anchored Records (Cardano &amp; Midnight)
                 </h3>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-600">

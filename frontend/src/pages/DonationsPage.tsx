@@ -71,7 +71,7 @@ export function DonationsPage({
             {donations.length}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Simulated demonstration records in PostgreSQL
+            Simulated donation records
           </p>
         </div>
 
