@@ -84,8 +84,10 @@ function makeDeps(overrides: Partial<Parameters<typeof createV2ServiceHandler>[0
 }
 
 describe('Midnight v2 HTTP service handler', () => {
-  it('returns v2 metadata on /health and /stats', async () => {
-    const { handler } = makeDeps();
+  it('returns v2 metadata on /health and /stats across automated, Lace fallback, and unavailable modes', async () => {
+    const { handler } = makeDeps({
+      getProvingReady: async () => true,
+    });
 
     const hRes = mockRes();
     await handler(mockReq('GET', '/health'), hRes.res);
@@ -96,7 +98,42 @@ describe('Midnight v2 HTTP service handler', () => {
       contractAddress: CONTRACT_ADDR,
       contractVersion: 'v2',
       blockchainReady: true,
+      provingReady: true,
       status: 'ready',
+    });
+
+    const fallbackDeps = makeDeps({
+      getBlockchainStatus: () => ({ ready: false, status: 'syncing' }),
+      getProvingReady: async () => true,
+    });
+    const fRes = mockRes();
+    await fallbackDeps.handler(mockReq('GET', '/health'), fRes.res);
+    expect(fRes.status).toBe(200);
+    expect(fRes.json).toEqual({
+      ok: true,
+      network: 'preview',
+      contractAddress: CONTRACT_ADDR,
+      contractVersion: 'v2',
+      blockchainReady: false,
+      provingReady: true,
+      status: 'syncing',
+    });
+
+    const unavailableDeps = makeDeps({
+      getBlockchainStatus: () => ({ ready: false, status: 'syncing' }),
+      getProvingReady: async () => false,
+    });
+    const uRes = mockRes();
+    await unavailableDeps.handler(mockReq('GET', '/health'), uRes.res);
+    expect(uRes.status).toBe(200);
+    expect(uRes.json).toEqual({
+      ok: true,
+      network: 'preview',
+      contractAddress: CONTRACT_ADDR,
+      contractVersion: 'v2',
+      blockchainReady: false,
+      provingReady: false,
+      status: 'syncing',
     });
 
     const sRes = mockRes();
