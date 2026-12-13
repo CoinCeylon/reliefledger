@@ -128,7 +128,7 @@ export function SettingsPage({
               <span>Zero-PII Public Ledger</span>
             </p>
             <p className="mt-0.5 text-xs text-slate-500">
-              Cardano metadata anchoring &amp; Midnight proofs follow in subsequent milestones
+              Cardano financial report anchoring and Midnight eligibility proofs are active on testnet
             </p>
           </div>
         </div>

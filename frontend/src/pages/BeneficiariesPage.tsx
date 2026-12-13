@@ -1,16 +1,29 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import QRCode from 'qrcode';
 import {
   AlertTriangle,
   ArrowLeft,
+  Check,
   CheckCircle2,
+  Copy,
+  KeyRound,
   Lock,
   Plus,
   RefreshCw,
   Search,
   ShieldAlert,
   ShieldCheck,
+  UserPlus,
 } from 'lucide-react';
 import type { Campaign, DistributionRecord } from '../types/disasterFund';
+import {
+  fetchBeneficiaryCommitments,
+  MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS,
+  MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
+  registerAnonymousBeneficiary,
+  type BeneficiaryCommitment,
+  type RegisteredBeneficiary,
+} from '../services/midnight/midnightClaimCodeService';
 import {
   verifyMidnightProofOnPreview,
   type MidnightPublicVerificationResult,
@@ -51,6 +64,72 @@ export function BeneficiariesPage({
   const [verifying, setVerifying] = useState(false);
   const [verificationError, setVerificationError] = useState<string | null>(null);
   const [pendingClaims, setPendingClaims] = useState<PendingMidnightClaimReconciliation[]>([]);
+
+  // Anonymous commitment & one-time claim code state (Contract 1bbdd860...)
+  const [regCampaignId, setRegCampaignId] = useState<string>(campaigns[0]?.id || '');
+  const [regNote, setRegNote] = useState('');
+  const [registeringCode, setRegisteringCode] = useState(false);
+  const [regError, setRegError] = useState<string | null>(null);
+  const [issuedCode, setIssuedCode] = useState<RegisteredBeneficiary | null>(null);
+  const [claimQrDataUrl, setClaimQrDataUrl] = useState<string | null>(null);
+  const [codeCopied, setCodeCopied] = useState(false);
+  const [commitments, setCommitments] = useState<BeneficiaryCommitment[]>([]);
+  const [commitmentsError, setCommitmentsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!regCampaignId && campaigns[0]) {
+      setRegCampaignId(campaigns[0].id);
+    }
+  }, [campaigns, regCampaignId]);
+
+  const loadCommitments = useCallback(async () => {
+    const res = await fetchBeneficiaryCommitments(selectedCampaignId);
+    setCommitments(res.data);
+    setCommitmentsError(res.error);
+  }, [selectedCampaignId]);
+
+  useEffect(() => {
+    void loadCommitments();
+  }, [loadCommitments]);
+
+  const handleRegisterAnonymousBeneficiary = async () => {
+    if (!regCampaignId) {
+      setRegError('Select a campaign first.');
+      return;
+    }
+    setRegisteringCode(true);
+    setRegError(null);
+    const res = await registerAnonymousBeneficiary(regCampaignId, regNote);
+    setRegisteringCode(false);
+    if (res.error || !res.data) {
+      setRegError(res.error || 'Could not register beneficiary commitment.');
+      return;
+    }
+    setIssuedCode(res.data);
+    setCodeCopied(false);
+    setRegNote('');
+    try {
+      const qrUrl = await QRCode.toDataURL(res.data.claimCode, {
+        width: 160,
+        margin: 1,
+        color: { dark: '#0B1F3A', light: '#FFFFFF' },
+      });
+      setClaimQrDataUrl(qrUrl);
+    } catch {
+      setClaimQrDataUrl(null);
+    }
+    void loadCommitments();
+  };
+
+  const handleCopyClaimCode = async () => {
+    if (!issuedCode) return;
+    try {
+      await navigator.clipboard.writeText(issuedCode.claimCode);
+      setCodeCopied(true);
+    } catch {
+      setCodeCopied(false);
+    }
+  };
 
   const claimDistributions = useMemo(
     () => distributions.filter((d) => Boolean(d.midnightProofRef?.trim())),
@@ -303,6 +382,217 @@ export function BeneficiariesPage({
         ) : (
           <p className="text-xs text-slate-500">No relief campaigns created yet.</p>
         )}
+      </section>
+
+      {/* Anonymous Beneficiary Registration & One-Time Claim Code Issuance (Contract 1bbdd860...) */}
+      <section
+        aria-label="Issue anonymous beneficiary claim code"
+        className="surface-card rounded-xl p-5 space-y-4"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <h3 className="font-display text-base font-bold text-slate-950 flex items-center gap-2">
+              <UserPlus className="h-4 w-4 text-[#0B3B2E]" aria-hidden={true} />
+              <span>Register Beneficiary &amp; Issue One-Time Claim Code</span>
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Generates a private 64-character claim code for a beneficiary to redeem on the public campaign page without logging in. Only an anonymous commitment hash is stored.
+            </p>
+          </div>
+          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-[10px] font-medium text-slate-600">
+            Commitment Contract: {(MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS || MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS).slice(0, 10)}...
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="text-xs font-medium text-slate-700">
+            Target Campaign
+            <select
+              value={regCampaignId}
+              onChange={(e) => setRegCampaignId(e.target.value)}
+              className="mt-1 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3B2E] focus:outline-none"
+            >
+              {campaigns.length === 0 && <option value="">No campaigns available</option>}
+              {campaigns.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs font-medium text-slate-700">
+            Non-PII Reference Note (optional)
+            <input
+              type="text"
+              value={regNote}
+              maxLength={80}
+              onChange={(e) => setRegNote(e.target.value)}
+              placeholder="e.g. Household #12 — do not enter real names or IDs"
+              className="mt-1 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0B3B2E] focus:outline-none"
+            />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void handleRegisterAnonymousBeneficiary()}
+            disabled={registeringCode || Boolean(issuedCode) || campaigns.length === 0}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0B1F3A] px-4 text-xs font-semibold text-white hover:bg-[#132C4E] disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
+          >
+            <KeyRound className="h-3.5 w-3.5" aria-hidden={true} />
+            <span>
+              {registeringCode ? 'Registering Commitment...' : 'Register & Issue One-Time Code'}
+            </span>
+          </button>
+          <span className="text-[11px] text-slate-500">
+            Registered credentials are distinct from redeemed claims, unique humans, and physical aid deliveries.
+          </span>
+        </div>
+
+        {regError && (
+          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+            {regError}
+          </p>
+        )}
+
+        {issuedCode && (
+          <div
+            role="status"
+            className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-2.5 text-xs text-amber-950"
+          >
+            <p className="font-semibold flex items-start gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" aria-hidden={true} />
+              <span>
+                One-Time Claim Code — Copy and hand this to the beneficiary privately now. It is never stored and cannot be recovered once hidden.
+              </span>
+            </p>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+              {claimQrDataUrl && (
+                <div className="shrink-0 rounded-lg border border-amber-200 bg-white p-2 self-start">
+                  <img
+                    src={claimQrDataUrl}
+                    alt="Private one-time claim code QR for in-person beneficiary handoff"
+                    className="h-36 w-36"
+                  />
+                  <span className="mt-1 block text-center text-[10px] font-medium text-slate-500">
+                    Scan privately (code only)
+                  </span>
+                </div>
+              )}
+              <div className="space-y-2 min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="break-all rounded-lg bg-white px-3 py-2 font-mono text-xs text-slate-900 ring-1 ring-amber-200">
+                    {issuedCode.claimCode}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyClaimCode()}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                  >
+                    {codeCopied ? (
+                      <Check className="h-3.5 w-3.5" aria-hidden={true} />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden={true} />
+                    )}
+                    <span>{codeCopied ? 'Copied' : 'Copy Code'}</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIssuedCode(null);
+                    setClaimQrDataUrl(null);
+                  }}
+                  className="text-xs font-semibold text-amber-900 underline"
+                >
+                  I have handed off the code — hide it now
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="pt-2 border-t border-slate-100 space-y-2">
+          <div className="flex items-center justify-between">
+            <h4 className="text-xs font-semibold text-slate-700">
+              Anonymous Registered Commitments ({commitments.length})
+            </h4>
+            <button
+              type="button"
+              onClick={() => void loadCommitments()}
+              className="text-[11px] font-medium text-[#0B3B2E] hover:underline"
+            >
+              Refresh
+            </button>
+          </div>
+          {commitmentsError && (
+            <p className="text-xs text-red-600">Could not load commitments: {commitmentsError}</p>
+          )}
+          {!commitmentsError && commitments.length === 0 && (
+            <p className="text-xs text-slate-500">
+              No anonymous commitments recorded for the current filter yet.
+            </p>
+          )}
+          {commitments.length > 0 && (
+            <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+              {commitments.map((row) => (
+                <li
+                  key={row.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <code className="font-mono text-[11px] text-slate-700" title={row.commitment}>
+                      {row.commitment.slice(0, 18)}...{row.commitment.slice(-8)}
+                    </code>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {campaigns.find((c) => c.id === row.campaignId)?.name || 'Campaign'} ·{' '}
+                      {new Date(row.createdAt).toLocaleString()}
+                      {row.label ? ` · ${row.label}` : ''}
+                      {' · '}
+                      <span className="font-mono uppercase">{row.contractVersion || 'v1'}</span>
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {row.claimStatus && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold border ${
+                          row.claimStatus === 'fulfilled'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : row.claimStatus === 'claimed'
+                              ? 'bg-blue-50 text-blue-800 border-blue-200'
+                              : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {row.claimStatus}
+                      </span>
+                    )}
+                    {row.claimStatus === 'claimed' && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenRecordDistribution(row.campaignId || undefined)}
+                        className="rounded border border-[#0B3B2E] px-2 py-0.5 text-[10px] font-semibold text-[#0B3B2E] hover:bg-emerald-50"
+                      >
+                        Record Aid Handoff
+                      </button>
+                    )}
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        row.status === 'registered'
+                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                          : row.status === 'failed'
+                            ? 'bg-red-50 text-red-800 border border-red-200'
+                            : 'bg-amber-50 text-amber-800 border border-amber-200'
+                      }`}
+                    >
+                      {row.status}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </section>
 
       {/* Privacy-Preserving Claim History */}

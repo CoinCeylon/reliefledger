@@ -168,6 +168,33 @@ export function Dashboard({
             icon={FolderKanban}
           />
         </div>
+
+        {/* Operational Priorities Strip (derived strictly from live campaign state) */}
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="surface-card rounded-xl px-4 py-3 flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-600">Draft Campaigns (Unpublished)</span>
+            <span className="font-mono text-sm font-bold text-[#0B1F3A] tabular-nums">
+              {campaigns.filter((c) => !c.isPublished).length}
+            </span>
+          </div>
+          <div className="surface-card rounded-xl px-4 py-3 flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-600">Awaiting Midnight Policy</span>
+            <span className="font-mono text-sm font-bold text-amber-800 tabular-nums">
+              {campaigns.filter((c) => !c.midnightPolicyId).length}
+            </span>
+          </div>
+          <div className="surface-card rounded-xl px-4 py-3 flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-600">Mean Distribution Progress</span>
+            <span className="font-mono text-sm font-bold text-[#0B3B2E] tabular-nums">
+              {campaigns.length > 0
+                ? Math.round(
+                    campaigns.reduce((acc, c) => acc + c.distributionProgress, 0) / campaigns.length,
+                  )
+                : 0}
+              %
+            </span>
+          </div>
+        </div>
       </section>
 
       {/* Active Relief Campaigns */}

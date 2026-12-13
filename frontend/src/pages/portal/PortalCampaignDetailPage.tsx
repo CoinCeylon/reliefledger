@@ -29,6 +29,7 @@ import {
 import { navigateTo } from '../../utils/router';
 import { CampaignImage } from '../../components/portal/CampaignImage';
 import { PublicDonationPanel } from '../../components/portal/PublicDonationPanel';
+import { ClaimAidPanel } from '../../components/portal/ClaimAidPanel';
 import { PublicReportVerificationPanel } from '../../components/portal/PublicReportVerificationPanel';
 import {
   verifyMidnightProofOnPreview,
@@ -721,12 +722,13 @@ export function PortalCampaignDetailPage({
           </section>
         </div>
 
-        {/* Right Sidebar: Simulated Donation Panel */}
-        <div className="lg:col-span-4 lg:sticky lg:top-24">
+        {/* Right Sidebar: Simulated Donation & Private Beneficiary Claim */}
+        <div className="lg:col-span-4 lg:sticky lg:top-24 space-y-5">
           <PublicDonationPanel
             campaign={campaign}
             onDonationConfirmed={handleDonationConfirmed}
           />
+          <ClaimAidPanel campaignId={campaign.id} campaignName={campaign.name} />
         </div>
       </div>
     </div>

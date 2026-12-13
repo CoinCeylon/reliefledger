@@ -1,0 +1,97 @@
+pragma language_version >= 0.23;
+
+import CompactStandardLibrary;
+
+// DisasterFund - private beneficiary eligibility
+//
+// What the public blockchain can see:
+//   * a list of anonymous commitments (hashes), never names or phone numbers
+//   * one "receipt" (nullifier) per aid claim
+//   * how many beneficiaries are registered and how many claims were made
+//
+// What stays private:
+//   * who the beneficiary is, and which commitment is theirs
+//
+// Flow:
+//   1. The NGO hands each beneficiary a random secret (a claim code).
+//   2. The NGO registers only a hash of that secret (the "commitment").
+//   3. To claim aid, the beneficiary proves in zero knowledge:
+//        "I know a secret whose commitment is in the registered list"
+//      The contract also records a receipt derived from (secret, campaign).
+//   4. A second claim for the same campaign produces the same receipt and fails.
+
+// ---- Public ledger ---------------------------------------------------------
+
+// Anonymous commitments of registered beneficiaries.
+export ledger beneficiaries: HistoricMerkleTree<16, Bytes<32>>;
+
+// Receipts of aid already claimed. Key = nullifier, value = true.
+export ledger spentNullifiers: Map<Bytes<32>, Boolean>;
+
+// Public counters (safe to show on the transparency portal).
+export ledger registeredCount: Counter;
+export ledger claimCount: Counter;
+
+// Public key of the NGO that is allowed to register beneficiaries.
+export ledger organizer: Bytes<32>;
+
+// ---- Private inputs (never leave the user's machine) -----------------------
+
+witness organizerSecret(): Bytes<32>;
+witness beneficiarySecret(): Bytes<32>;
+witness beneficiaryPath(): MerkleTreePath<16, Bytes<32>>;
+
+// ---- Helpers ---------------------------------------------------------------
+
+circuit organizerKey(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "df:org:"), sk]);
+}
+
+export pure circuit commitmentOf(secret: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "df:leaf:"), secret]);
+}
+
+circuit nullifierOf(secret: Bytes<32>, campaignId: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<3, Bytes<32>>>([pad(32, "df:null:"), secret, campaignId]);
+}
+
+// ---- Setup -----------------------------------------------------------------
+
+constructor() {
+  organizer = disclose(organizerKey(organizerSecret()));
+}
+
+// ---- NGO: register an anonymous beneficiary --------------------------------
+
+export circuit registerBeneficiary(commitment: Bytes<32>): [] {
+  assert(
+    disclose(organizerKey(organizerSecret()) == organizer),
+    "Only the NGO can register beneficiaries"
+  );
+  beneficiaries.insert(disclose(commitment));
+  registeredCount.increment(1);
+}
+
+// ---- Beneficiary: claim aid without revealing who they are -----------------
+
+export circuit claimAid(campaignId: Bytes<32>): [] {
+  const secret = beneficiarySecret();
+  const path = beneficiaryPath();
+
+  // The secret must correspond to the leaf in the supplied Merkle path ...
+  assert(
+    disclose(path.leaf == commitmentOf(secret)),
+    "Credential does not match the registered commitment"
+  );
+
+  // ... and that leaf must really be in the registered beneficiaries tree.
+  const root = merkleTreePathRoot<16, Bytes<32>>(disclose(path));
+  assert(beneficiaries.checkRoot(root), "Not a registered beneficiary");
+
+  // One receipt per (beneficiary, campaign): a second claim is rejected.
+  const receipt = disclose(nullifierOf(secret, campaignId));
+  assert(!spentNullifiers.member(receipt), "Aid already claimed for this campaign");
+
+  spentNullifiers.insert(receipt, true);
+  claimCount.increment(1);
+}

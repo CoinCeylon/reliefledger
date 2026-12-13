@@ -91,16 +91,16 @@ export function PortalHomePage() {
                 onClick={() => navigateTo('/portal/campaigns')}
                 className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-lg bg-[#0B3B2E] px-6 text-sm font-semibold text-white hover:bg-[#082C22] transition-colors"
               >
-                <span>Explore Campaigns</span>
+                <span>Explore Relief Campaigns</span>
                 <ArrowRight className="h-4 w-4" aria-hidden={true} />
               </button>
 
               <button
                 type="button"
-                onClick={() => navigateTo('/portal#transparency')}
+                onClick={() => navigateTo('/dashboard')}
                 className="inline-flex min-h-[48px] items-center justify-center rounded-lg border border-slate-300 bg-white px-6 text-sm font-semibold text-[#0B1F3A] hover:border-[#0B1F3A] hover:bg-slate-50 transition-colors"
               >
-                How Transparency Works
+                NGO Dashboard
               </button>
             </div>
           </div>
@@ -112,6 +112,45 @@ export function PortalHomePage() {
                 alt="Humanitarian coordinators organizing clean water containers and supply boxes at a community relief centre"
                 className="h-[280px] w-full object-cover sm:h-[360px]"
               />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* End-to-End Accountability Journey */}
+      <section aria-label="Relief accountability journey" className="border-b border-slate-200/80 bg-[#F8F9FA]">
+        <div className="mx-auto max-w-[1200px] px-4 py-8 sm:px-6 lg:px-8 space-y-5">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+            {[
+              { step: '1', label: 'Create Campaign' },
+              { step: '2', label: 'Register Beneficiary' },
+              { step: '3', label: 'Claim Aid Privately' },
+              { step: '4', label: 'Confirm Distribution' },
+              { step: '5', label: 'Publish Report' },
+              { step: '6', label: 'Verify Accountability' },
+            ].map((item) => (
+              <div
+                key={item.step}
+                className="rounded-lg border border-slate-200/80 bg-white px-3 py-2.5 flex items-center gap-2.5"
+              >
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#0B3B2E] font-mono text-[11px] font-bold text-white">
+                  {item.step}
+                </span>
+                <span className="text-xs font-semibold text-[#0B1F3A] leading-tight">
+                  {item.label}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-xs text-slate-600">
+              <strong className="font-semibold text-[#0B1F3A]">What Cardano Verifies:</strong>{' '}
+              Immutable SHA-256 fingerprints of published financial reports so donors can detect any post-publication edits.
+            </div>
+            <div className="rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-xs text-slate-600">
+              <strong className="font-semibold text-[#0B3B2E]">What Midnight Verifies:</strong>{' '}
+              Zero-knowledge beneficiary eligibility and duplicate-claim prevention without exposing names, IDs, or addresses.
             </div>
           </div>
         </div>
