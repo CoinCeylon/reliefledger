@@ -1,87 +1,234 @@
 # DisasterFund (ReliefLedger)
 
-**Transparency for public funds. Privacy for vulnerable people.**
+**Transparent funds. Private beneficiaries. Verifiable accountability.**
 
-DisasterFund is a humanitarian relief transparency platform built for **UniHack 2026** using **React + TypeScript + Vite**, **Supabase** (PostgreSQL + RLS + Edge Functions), **Cardano Preprod**, and **Midnight Preview**.
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
+[![Cardano Preprod](https://img.shields.io/badge/Cardano-Preprod-0033AD)](https://preprod.cardanoscan.io/transaction/d40e53ec21147f5f3f50cf2934bf54440f375328dbe659667c72c32b4949c0fe)
+[![Midnight Preview](https://img.shields.io/badge/Midnight-Preview-6E56CF)](https://indexer.preview.midnight.network/api/v4/graphql)
+
+> **Demo Video:** *Pending — Official demonstration video URL not yet supplied. See [DEMO.md](./DEMO.md) for the 3-minute recording script and checklist.*  
+> **Live Demo:** *Local & Vercel-ready (`frontend/vercel.json`); public Vercel URL pending final deployment approval. See [docs/deployment/hosting-guide.md](./docs/deployment/hosting-guide.md).*
 
 ---
 
-## Architecture Overview
+## Problem Statement
+
+During humanitarian emergencies, relief organizations face an acute trust and privacy dilemma:
+1. **Financial opacity:** Donors and auditors struggle to verify whether published financial reports match what was originally disclosed, or whether figures were quietly altered after publication.
+2. **Beneficiary privacy risk:** Putting beneficiary names, national IDs, phone numbers, or addresses onto a public blockchain endangers vulnerable people.
+3. **Duplicate aid claims:** Without privacy-preserving deduplication, coordinators either store centralized PII lists or risk double-dipping across distributions.
+4. **Accountability gap:** Donors need proof that funds were accounted for and aid reached eligible recipients without exposing who those recipients are.
+
+## Our Solution
+
+**DisasterFund** combines a modern humanitarian relief management platform (React + TypeScript + Supabase PostgreSQL with Row-Level Security) with dual-chain verification:
+- **Cardano Preprod** anchors canonical SHA-256 fingerprints of approved public financial reports so anyone can detect post-publication tampering without a wallet.
+- **Midnight Preview** enables anonymous, campaign-bound zero-knowledge beneficiary registration and one-time claim-code redemption, preventing duplicate claims at the smart-contract level without storing beneficiary PII on-chain or in Supabase.
+
+## Target Audience
+
+- **NGOs and humanitarian organizations** managing disaster relief campaigns, donations, expenses, and aid distributions.
+- **Disaster relief coordinators** issuing private one-time aid credentials and reconciling physical deliveries.
+- **Disaster-affected beneficiaries** redeeming aid claims privately via QR code or claim code without needing a crypto wallet.
+- **Individual and institutional donors** verifying financial report integrity and privacy-preserving eligibility proofs.
+- **Auditors and accountability organizations** performing independent, zero-trust verification against public blockchain indexers.
+
+## Key Features
+
+- **Campaign management:** Create, fund, track, and publish disaster relief campaigns with strict organization-scoped RLS.
+- **Donation and expense tracking:** Record simulated/demo donations and itemized expenses with live remaining-balance accounting.
+- **Anonymous beneficiary registration:** NGO staff register synthetic/anonymous commitments on Midnight without storing beneficiary PII.
+- **Private QR-code credential handoff:** One-time 64-hex claim codes and printable/scannable QR handoffs shown once to staff and never persisted in plaintext.
+- **Wallet-free aid claims:** Beneficiaries redeem one-time credentials on the public portal without installing a browser wallet extension.
+- **Campaign-bound eligibility proofs:** Protocol B v2 binds every commitment to `(secret, campaignId)` via `persistentHash(["df:leaf:v2:", secret, campaignId])`.
+- **Contract-level duplicate-claim prevention:** Deterministic campaign-bound nullifiers (`nullifierOf(secret, campaignId)`) reject repeat claims in the Compact circuit.
+- **Aid distribution reconciliation:** NGO staff link confirmed Midnight claims to physical aid distribution records (`/distributions/from-claim`).
+- **Financial report anchoring:** Deterministic canonical JSON snapshots (`df-report-v1`) hashed with SHA-256 and anchored on Cardano Preprod (metadata label `100000`).
+- **Independent public verification:** Donors verify Cardano anchors via Koios Preprod Edge Functions and Midnight claims directly via the Midnight Preview GraphQL indexer.
+- **Read-only financial tamper detection:** Recomputes canonical SHA-256 digests in-browser and flags `content_changed` / `metadata_mismatch` / `tx_not_found` states.
+
+---
+
+## Architecture
 
 ```mermaid
 flowchart LR
-  NGO["NGO Operator (Dashboard)"] -->|"Campaigns, Expenses, Distributions"| SB["Supabase (Postgres + RLS)"]
-  NGO -->|"ZK Eligibility Proofs"| LACE["Lace Midnight + Local Prover (:6300)"]
-  LACE -->|"Private Witnesses Stay Local"| MN["Midnight Preview Contract (b208cc65...)"]
-  NGO -->|"Anchor Report SHA-256"| ETERN["Eternl Wallet (Cardano Preprod)"]
-  ETERN -->|"Metadata Label 100000 (df-report-v1)"| ADA["Cardano Preprod Ledger"]
-  DONOR["Public Donor Portal (/portal)"] -->|"Approved Public Data"| SB
+  NGO["NGO Operator (React Dashboard)"] -->|"Campaigns, Expenses, Distributions"| SB["Supabase (Auth + Postgres RLS)"]
+  NGO -->|"Register Beneficiary (JWT)"| MNB["Independent Midnight v2 Backend (:8788)"]
+  MNB -->|"ZK Proofs (Private Loopback)"| PROVER["Internal Docker Proof Server (:6300)"]
+  MNB -->|"Submit Register & Claim Txs"| MN["Midnight Preview Contract (4c33e685...)"]
+  NGO -->|"Anchor Report SHA-256 (Eternl)"| ADA["Cardano Preprod (Label 100000)"]
+  DONOR["Public Donor / Beneficiary (/portal)"] -->|"Approved Public Data"| SB
+  DONOR -->|"Wallet-Free Claim Code"| MNB
   DONOR -->|"Verify Report Digest"| KOIOS["Supabase Edge Function -> Koios Preprod"]
   KOIOS --> ADA
-  DONOR -->|"Verify Eligibility Tx"| MNIDX["Midnight Preview GraphQL Indexer"]
+  DONOR -->|"Verify Eligibility Tx (No Wallet)"| MNIDX["Midnight Preview GraphQL Indexer"]
   MNIDX --> MN
 ```
 
-### Dual-Chain Responsibilities
-1. **Cardano Preprod (Financial Report Integrity):**
-   - NGOs generate deterministic canonical JSON snapshots of approved public campaign financials (`df-report-v1`), hash them with SHA-256, and anchor the digest under CIP-10 private-use metadata label `100000`.
-   - Public donors verify report integrity through a server-side Koios Preprod proxy (`supabase/functions/cardano-public-verify`) without needing a wallet extension.
-   - **Verified Live Anchor:** `d40e53ec21147f5f3f50cf2934bf54440f375328dbe659667c72c32b4949c0fe` (Block `5517008`).
+---
 
-2. **Midnight Preview (Privacy-Preserving Beneficiary Eligibility):**
-   - **Policy-Scoped Distribution Claims (`b208cc658da70df6ab5fb8db536e9964cf99d604902f7b11a6569b22c2daf7d2`):** NGOs prove locally (`localhost:6300` + Lace) that a synthetic beneficiary satisfies the campaign's disaster-zone and eligibility-tier policy without exposing PII (`claimAidPackage`).
-   - **Anonymous One-Time Claim Codes — Protocol B v2 (`4c33e685470e373634b05a0e4d82af642e1c4cf01444c7abdc671b096ebf8b37`):** Independently operated Midnight v2 service (`midnight/contracts/eligibility-v2.compact`) where NGOs register campaign-bound commitments (`registerBeneficiary`) and beneficiaries redeem one-time 64-hex claim codes publicly without logging in (`claimAid`), with claims linked to physical distributions (`/distributions/from-claim`).
-   - **Historical Protocol B v1 (`1bbdd86094c773238a46d95b00449eb9a06bc8ed906c39499d7d8ca0fde1e257`):** Preserved in the public verification allowlist alongside Protocol A (`b208cc65...`) and Protocol B v2 (`4c33e685...`).
-   - All three contracts use deterministic campaign-scoped nullifiers to prevent duplicate claims and are kept strictly isolated.
-   - **Verified Live Acceptance Claim (`b208cc65...`):** `003e47333e80d2d54658d69a21185f36dd8e9ecf30f5e482434fa4d109625e5871` (Block `#513827`, `Pera flooad`).
-   - **Verified Live Protocol B v2 Deploy (`4c33e685...`):** `00a39574f3c2501c524f521c8fc66bef87ad71ebd0d3a50fd86de7ede5f42f818b` (Block `#520399`).
+## Why Cardano?
+
+Cardano Preprod provides low-cost, deterministic **public financial integrity**:
+1. Approved public campaign financials are serialized into a deterministic canonical JSON snapshot (`df-report-v1`, excluding all PII and internal DB fields).
+2. The browser computes a 64-character lowercase **SHA-256** digest of the exact UTF-8 canonical bytes.
+3. The NGO signs a metadata-only transaction in **Eternl** under CIP-10 private-use label `100000`.
+4. Anyone on `/portal` can independently recompute the SHA-256 digest and compare it against the on-chain digest retrieved via `supabase/functions/cardano-public-verify` (Koios Preprod v1) to detect post-publication tampering.
+
+## Why Midnight?
+
+Midnight Preview provides **zero-knowledge privacy for vulnerable beneficiaries**:
+1. **Primary Beneficiary Workflow — Protocol B v2 (`eligibility-v2.compact`, `4c33e685...`):** NGOs register anonymous campaign-bound commitments (`registerBeneficiary`) and issue one-time claim codes. Beneficiaries redeem them publicly (`claimAid`) without a wallet; the Compact circuit verifies Merkle membership, checks campaign binding, and inserts a deterministic nullifier (`nullifierOf(secret, campaignId)`) to prevent duplicate claims while keeping all secrets private.
+2. **Advanced Policy-Scoped Workflow — Protocol A (`b208cc65...`, preserved):** Supports NGO-side local proving (`localhost:6300` + Lace Midnight wallet) of disaster-zone and eligibility-tier policies (`claimAidPackage`).
+3. **Historical Protocol B v1 (`1bbdd860...`, preserved in allowlist):** Retained strictly for independent verification of earlier testnet records; new campaigns default exclusively to Protocol B v2.
 
 ---
 
-## Local Setup & Environment Configuration
+## Live Blockchain Evidence
 
-### Prerequisites
-- Node.js 20+
-- Docker Desktop (only required for NGO local ZK proof generation)
-- **Eternl** browser wallet (Cardano Preprod) and **Lace Midnight** browser wallet (Midnight Preview) — only required for NGO signing, **never** for public donors.
+| Network | Role | Contract / Metadata | Verified Transaction & Explorer / Indexer |
+| --- | --- | --- | --- |
+| **Cardano Preprod** | Financial Report Anchor (`df-report-v1`, `Pera flooad`) | Metadata Label `100000` | [`d40e53ec...4949c0fe`](https://preprod.cardanoscan.io/transaction/d40e53ec21147f5f3f50cf2934bf54440f375328dbe659667c72c32b4949c0fe) (Block `5517008`) |
+| **Midnight Preview** | Protocol B v2 Deploy (`eligibility-v2.compact`) | `4c33e685470e373634b05a0e4d82af642e1c4cf01444c7abdc671b096ebf8b37` | `00a39574f3c2501c524f521c8fc66bef87ad71ebd0d3a50fd86de7ede5f42f818b` (Block `#520399`, `SUCCESS`) |
+| **Midnight Preview** | Protocol B v2 `registerBeneficiary` (`Pera flooad`) | `4c33e685...6ebf8b37` | `0052f86327e9035ce79ae3af65249e1a836f7a1770a116e2674f538698604ac6bc` (Block `#527365`, `SUCCESS`) |
+| **Midnight Preview** | Protocol B v2 `claimAid` (`Pera flooad`) | `4c33e685...6ebf8b37` | `007e0a62d5432db8fa635066324d304ee2acc6b3dd1cacfa6d1c3c55b929569f4b` (Block `#527370`, `SUCCESS`) |
+| **Midnight Preview** | Protocol A `claimAidPackage` (Preserved) | `b208cc658da70df6ab5fb8db536e9964cf99d604902f7b11a6569b22c2daf7d2` | `003e47333e80d2d54658d69a21185f36dd8e9ecf30f5e482434fa4d109625e5871` (Block `#513827`, `SUCCESS`) |
+| **Midnight Preview** | Historical Protocol B v1 (Allowlist) | `1bbdd86094c773238a46d95b00449eb9a06bc8ed906c39499d7d8ca0fde1e257` | Preserved for historical verification |
 
-### Environment Variables (`frontend/.env`)
-```env
-VITE_SUPABASE_URL=https://<project-ref>.supabase.co
-VITE_SUPABASE_ANON_KEY=<supabase-anon-key>
-# Optional override for NGO local Midnight ZK proof server (defaults to /midnight-prover on localhost or http://127.0.0.1:6300)
-# VITE_MIDNIGHT_PROOF_SERVER_URL=http://127.0.0.1:6300
-```
+Verify Midnight transactions directly against the public Midnight Preview GraphQL Indexer: `https://indexer.preview.midnight.network/api/v4/graphql`. See [docs/verification/midnight-preview-deployment.md](./docs/verification/midnight-preview-deployment.md) for full indexer hashes and block details.
 
-### Running Locally
-```bash
-# 1. Start local Midnight ZK Proof Server (for NGO proving)
-docker run -d --name disasterfund-midnight-proof-server -p 6300:6300 midnightntwrk/proof-server:9.0.2
+---
 
-# 2. Install and run frontend
-cd frontend
-npm install
-npm run dev
-```
-Open `http://localhost:3000` (Public Portal: `http://localhost:3000/portal`, NGO Dashboard: `http://localhost:3000/dashboard`).
+## Sustainability and Adoption *(Proposed Roadmap — Not Existing Customers or Revenue)*
 
-### Verification & Build Commands
-```bash
-# Midnight Compact Protocol A contract typecheck & tests
-cd prototypes/midnight-eligibility && npm run typecheck && npm test
+- **Initial NGO pilot deployments (proposed):** Partner with regional disaster-response NGOs for low-risk parallel pilots on testnets before any production rollout.
+- **Affordable hosting and maintenance (proposed):** Static frontend on Vercel (\$0–\$20/mo) paired with a single 4–8 GB VPS (~\$12–\$24/mo) running the Midnight backend and internal proof server.
+- **Free beneficiary and donor access:** Beneficiaries never pay gas or need crypto wallets; public verification is free for all donors.
+- **Potential institutional support / managed hosting (proposed):** Optional managed SaaS tiers or humanitarian grant-funded instances for larger NGOs and institutional donors.
+- **Open-source adoption (Apache 2.0):** Permissive licensing allows humanitarian organizations to audit, self-host, or extend DisasterFund without vendor lock-in.
+- **Localized and mobile-first accessibility:** Responsive `375px` mobile UI with QR handoff for low-bandwidth field conditions, expandable to local languages.
+- **Long-term infrastructure funding (proposed):** Ecosystem grants, humanitarian innovation funds, and institutional transparency sponsorships.
+- **Responsible data governance:** Zero-PII on-chain design with strict database RLS and minimal retention of operational notes.
+- **Future mainnet migration (proposed):** Only after formal security audits, multi-organizer governance upgrades, and external identity-issuer integration.
 
-# Midnight Protocol B v2 circuit & service tests
-cd midnight && npx vitest run src/test/server-v2.test.ts src/test/eligibility-v2.test.ts
+---
 
-# Frontend TypeScript check, tests, and production build
-cd frontend && npm run lint && npm test && npm run build
-```
+## Security and Limitations
+
+1. **Testnet deployment:** Currently runs exclusively on **Cardano Preprod** and **Midnight Preview** testnets (`tADA`, `tNIGHT`, `tDUST`).
+2. **Synthetic beneficiary credentials:** All demonstration beneficiaries and claim codes are 100% synthetic; no real-world PII is collected.
+3. **Simulated donations:** Public portal donations are demo records; no real fiat or payment-card processing occurs.
+4. **Single-organizer authority:** `eligibility-v2.compact` binds `organizer` to one key in the contract constructor; multi-NGO independent contracts require a future upgrade.
+5. **Service operator trust assumptions:** In Protocol B v2, the Midnight backend (`server-v2.ts`) generates and submits ZK proofs on behalf of wallet-free beneficiaries, so operators must protect `MIDNIGHT_PREVIEW_SEED`, `organizerSecretHex`, and `SUPABASE_SERVICE_ROLE_KEY`.
+6. **Physical delivery remains NGO-reported:** Blockchain proofs verify report integrity and eligibility-claim rules, not real-world physical delivery of relief packages.
+7. **Original record truthfulness:** Cardano anchoring proves a financial report has not changed since anchoring; it does not prove the original off-chain receipts were honest.
+8. **Public indexer verification scope:** `midnightPublicVerification.ts` verifies transaction inclusion, `SUCCESS` status, and trusted contract address on the Preview indexer without decrypting private inputs.
+
+---
+
+## Clean-Machine Setup Instructions
+
+Judges **do not** need our private wallet seed or organizer secret to inspect the codebase, run tests, or verify public blockchain records.
+
+### Mode A: Read-Only Public Demonstration & Automated Checks (No Wallets or Docker Required)
+1. **Prerequisites:** Node.js `>= 22.0.0`, npm, Git.
+2. **Clone the submission branch:**
+   ```bash
+   git clone -b thivi https://github.com/CoinCeylon/reliefledger.git
+   cd reliefledger
+   ```
+3. **Install & test compiled Midnight Protocol A prototype:**
+   ```bash
+   cd prototypes/midnight-eligibility
+   npm install
+   npm run typecheck && npm test
+   ```
+4. **Install & test Midnight Protocol B v2 circuits and backend handler:**
+   ```bash
+   cd ../../midnight
+   npm install --legacy-peer-deps
+   npx vitest run src/test/eligibility-v2.test.ts src/test/server-v2.test.ts
+   ```
+5. **Install, lint, test, and build the React/Vite frontend:**
+   ```bash
+   cd ../frontend
+   npm install
+   npm run lint
+   npm test
+   npm run build
+   ```
+
+### Mode B: Local Application Development (With Your Own Supabase Project)
+6. **Configure Supabase:** Create a Supabase project and link it with the Supabase CLI (`npx supabase link --project-ref <your-project-ref>`).
+7. **Apply database migrations:**
+   ```bash
+   npx supabase db push --remote --include-all
+   ```
+8. **Deploy Cardano public verification Edge Function:**
+   ```bash
+   npx supabase functions deploy cardano-public-verify --project-ref <your-project-ref>
+   npx supabase functions deploy cardano-preprod --project-ref <your-project-ref>
+   ```
+9. **Configure frontend environment (`frontend/.env.local`):** Copy `frontend/.env.example` and set:
+   ```env
+   VITE_SUPABASE_URL="https://<your-project-ref>.supabase.co"
+   VITE_SUPABASE_ANON_KEY="<your-supabase-anon-key>"
+   VITE_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS="4c33e685470e373634b05a0e4d82af642e1c4cf01444c7abdc671b096ebf8b37"
+   ```
+10. **Start the frontend:**
+    ```bash
+    cd frontend
+    npm run dev -- --port 3000
+    ```
+    Open `http://localhost:3000/portal`.
+
+### Mode C: Full Blockchain-Enabled Setup (Fresh Independent Midnight v2 Deployment)
+Fresh blockchain-writing deployments require independently generated credentials and testnet funding:
+11. **Start Docker proof server (`127.0.0.1:6300`):**
+    ```bash
+    docker run -d --name disasterfund-midnight-proof-server -p 127.0.0.1:6300:6300 midnightntwrk/proof-server:9.0.2
+    ```
+12. **Generate a fresh Midnight Preview wallet:**
+    ```bash
+    cd midnight
+    npm run new-wallet:preview
+    ```
+    Save the generated seed in `midnight/.env.preview` as `MIDNIGHT_PREVIEW_SEED=...` and fund the printed `mn_addr_preview...` address with `tNIGHT` from the Midnight Preview faucet.
+13. **Configure server-side `midnight/.env.preview`:**
+    ```env
+    MIDNIGHT_PREVIEW_SEED=<your-generated-seed>
+    SUPABASE_URL=https://<your-project-ref>.supabase.co
+    SUPABASE_ANON_KEY=<your-anon-key>
+    SUPABASE_SERVICE_ROLE_KEY=<your-service-role-key>
+    ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173
+    ```
+14. **Deploy your fresh `eligibility-v2.compact` contract:**
+    ```bash
+    npm run deploy:v2:preview
+    ```
+    *(Writes `midnight/deployment-v2.preview.json` with your new `contractAddress` and `organizerSecretHex` — gitignored.)*
+15. **Start the independent Midnight v2 backend (`:8788`):**
+    ```bash
+    npm run serve:v2:preview
+    ```
+16. **Point frontend (`frontend/.env.local`) to your backend & contract:**
+    ```env
+    VITE_MIDNIGHT_API_URL="http://localhost:8788"
+    VITE_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS="<your-deployed-contract-address>"
+    ```
+    For production hosting (Vercel + HTTPS backend), see [docs/deployment/hosting-guide.md](./docs/deployment/hosting-guide.md).
+
+### Common Troubleshooting
+- **First Midnight wallet sync takes 20–35 minutes:** `deploy-v2.ts` and `server-v2.ts` sync Midnight Preview dust state on cold start; wait for `"Midnight v2 service on http://localhost:8788"`.
+- **Yarn 1 cache `ENOENT` on Windows in `midnight/`:** Use `npm install --legacy-peer-deps` instead of `yarn install`.
+- **Port `3000` in use:** Vite automatically falls back to `3001`; add `http://localhost:3001` to `ALLOWED_ORIGINS` in `midnight/.env.preview` if needed.
 
 ---
 
 ## Further Documentation
-- [DEMO.md](./DEMO.md) — 3-minute hackathon demo script, synthetic Sri Lankan flood-relief dataset, and offline/fallback flow.
+- [DEMO.md](./DEMO.md) — 3-minute hackathon demo script and recording checklist.
 - [SECURITY.md](./SECURITY.md) — Threat model, RLS, privacy guarantees, and honest limitations.
 - [JUDGE_QA.md](./JUDGE_QA.md) — Technical & impact Q&A for judges.
-- [docs/unihack-2026-submission.md](./docs/unihack-2026-submission.md) — Full submission summary.
-- [docs/verification/midnight-preview-deployment.md](./docs/verification/midnight-preview-deployment.md) — Midnight Preview live transaction record.
+- [docs/deployment/hosting-guide.md](./docs/deployment/hosting-guide.md) — Vercel + VPS production hosting guide.
+- [docs/verification/midnight-preview-deployment.md](./docs/verification/midnight-preview-deployment.md) — Full Midnight Preview verification record.

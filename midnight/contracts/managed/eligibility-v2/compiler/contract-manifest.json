@@ -1,0 +1,79 @@
+{
+  "manifest-version": "1",
+  "compiler-version": "0.37.0",
+  "compiler-commit": "60d8bf03033698ffcad47d905f861fcfae639859",
+  "language-version": "0.29.0",
+  "runtime-version": "0.22.0",
+  "compiler": {
+    "type": "directory",
+    "contract-info.json": {
+      "type": "file",
+      "size": 3966,
+      "hash": "8b25b901c5daf944de8686ff534ed1700829f52a52368ee8b873f78d2c32f91a"
+    }
+  },
+  "contract": {
+    "type": "directory",
+    "index.d.ts": {
+      "type": "file",
+      "size": 3712,
+      "hash": "3ca6fc3037dd0fd209a927bbc8b8f323d050d2abe215104622b5f75d6934169f"
+    },
+    "index.js": {
+      "type": "file",
+      "size": 68120,
+      "hash": "d5b4b561dcaf17e06b51f9fb34976c8d17553b7be35edc32e0d57278cdc3f332"
+    },
+    "index.js.map": {
+      "type": "file",
+      "size": 2495,
+      "hash": "1bea5af2b0a291b5cc4a7e36cbb3fd729eb6e63f47991f2db7e2e708927a63ec"
+    }
+  },
+  "zkir": {
+    "type": "directory",
+    "claimAid.bzkir": {
+      "type": "file",
+      "size": 4143,
+      "hash": "14b30d01cbe48c4fb6ce343fc3a13bed026a23d4cb7e64e126065558ef4b2860"
+    },
+    "claimAid.zkir": {
+      "type": "file",
+      "size": 13800,
+      "hash": "311a663219f9990357ba34419574dba6e9e442dd4aca6269446800accb339b3a"
+    },
+    "registerBeneficiary.bzkir": {
+      "type": "file",
+      "size": 946,
+      "hash": "91430fd299a866793ecd13a5e87da467342ca96f244b6ed29b78149de3bcd334"
+    },
+    "registerBeneficiary.zkir": {
+      "type": "file",
+      "size": 3564,
+      "hash": "0493b29b92a3b50cf9cb02f8052ab2eac57e112057167d5971ada7faa69cb8b0"
+    }
+  },
+  "keys": {
+    "type": "directory",
+    "claimAid.prover": {
+      "type": "file",
+      "size": 22552895,
+      "hash": "acba1b289ee3b8f5099f553e5d6615d98c4a25a48a21d3b469eaf42177e9444a"
+    },
+    "claimAid.verifier": {
+      "type": "file",
+      "size": 2121,
+      "hash": "a8fb99f8df5fe330ec6127b9a8143bd6354b93fbf541a693e92b78b589dc7e17"
+    },
+    "registerBeneficiary.prover": {
+      "type": "file",
+      "size": 11277506,
+      "hash": "ef27751cdd0330caa3b2e61d5088e22eed51b9e73c118d52e735bcaa2f2256ad"
+    },
+    "registerBeneficiary.verifier": {
+      "type": "file",
+      "size": 2121,
+      "hash": "55d1bb37b58a574b10be1f9c955122d755e9caaed4ef569e056b84cf56b34a22"
+    }
+  }
+}
