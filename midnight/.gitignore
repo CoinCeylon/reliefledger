@@ -8,6 +8,7 @@ deployment.json
 .env.preview
 .env.preprod
 .env.*
+!.env.example
 deployment.*.json
 deployment-*.json
 
