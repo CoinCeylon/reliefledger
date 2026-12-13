@@ -45,35 +45,57 @@ export function CreateCampaignModal({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const wasOpenRef = useRef(false);
+
+  const isDirty =
+    formValues.name !== '' ||
+    formValues.location !== '' ||
+    formValues.fundingTarget !== '' ||
+    formValues.description !== '' ||
+    !isPublished ||
+    imageUrl !== null;
+
+  const requestCloseRef = useRef<() => void>(() => {});
+  requestCloseRef.current = () => {
+    if (submitting) return;
+    if (isDirty && typeof window !== 'undefined') {
+      const confirmed = window.confirm('You have unsaved campaign details. Discard changes?');
+      if (!confirmed) return;
+    }
+    onClose();
+  };
 
   useEffect(() => {
     if (!isOpen) {
+      wasOpenRef.current = false;
       return;
     }
 
-    setFormValues(EMPTY_FORM);
-    setIsPublished(true);
-    setImageUrl(null);
-    setErrors({});
-    setSubmitting(false);
-    setSubmitError(null);
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      setFormValues(EMPTY_FORM);
+      setIsPublished(true);
+      setImageUrl(null);
+      setErrors({});
+      setSubmitting(false);
+      setSubmitError(null);
 
-    const focusTimer = window.setTimeout(() => {
-      nameInputRef.current?.focus();
-    }, 30);
+      window.setTimeout(() => {
+        nameInputRef.current?.focus();
+      }, 30);
+    }
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onClose();
+        requestCloseRef.current();
       }
     };
 
     document.addEventListener('keydown', handleKeyDown);
     return () => {
-      window.clearTimeout(focusTimer);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) {
     return null;
@@ -137,7 +159,7 @@ export function CreateCampaignModal({
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-slate-950/35 backdrop-blur-[2px] transition-opacity"
-        onClick={onClose}
+        onClick={() => requestCloseRef.current()}
         aria-hidden="true"
       />
 
@@ -159,7 +181,7 @@ export function CreateCampaignModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => requestCloseRef.current()}
             aria-label="Close create campaign dialog"
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-emerald-700"
           >
@@ -361,7 +383,7 @@ export function CreateCampaignModal({
           <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => requestCloseRef.current()}
               className="rounded-lg border border-slate-200/90 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors focus-visible:outline-2 focus-visible:outline-emerald-700"
             >
               Cancel

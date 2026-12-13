@@ -35,24 +35,47 @@ export function RecordExpenseModal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const descRef = useRef<HTMLInputElement>(null);
+  const wasOpenRef = useRef(false);
+
+  const isDirty = description.trim() !== '' || amount.trim() !== '' || isPublicEvidence;
+  const requestCloseRef = useRef<() => void>(() => {});
+  requestCloseRef.current = () => {
+    if (loading) return;
+    if (isDirty && typeof window !== 'undefined') {
+      if (!window.confirm('You have unsaved expense details. Discard changes?')) return;
+    }
+    onClose();
+  };
 
   useEffect(() => {
-    if (!isOpen) return;
-    const preferredId =
-      defaultCampaignId && campaigns.some((c) => c.id === defaultCampaignId)
-        ? defaultCampaignId
-        : campaigns[0]?.id || '';
-    setCampaignId(preferredId);
-    setDescription('');
-    setAmount('');
-    setEvidenceRef(`INV-EXP-${Math.floor(Math.random() * 90000 + 10000)}`);
-    setIsPublicEvidence(false);
-    setErrorMessage(null);
-    setLoading(false);
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      const preferredId =
+        defaultCampaignId && campaigns.some((c) => c.id === defaultCampaignId)
+          ? defaultCampaignId
+          : campaigns[0]?.id || '';
+      setCampaignId(preferredId);
+      setDescription('');
+      setAmount('');
+      setEvidenceRef(`INV-EXP-${Math.floor(Math.random() * 90000 + 10000)}`);
+      setIsPublicEvidence(false);
+      setErrorMessage(null);
+      setLoading(false);
 
-    const timer = setTimeout(() => descRef.current?.focus(), 50);
-    return () => clearTimeout(timer);
-  }, [isOpen, campaigns, defaultCampaignId]);
+      setTimeout(() => descRef.current?.focus(), 50);
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') requestCloseRef.current();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -102,7 +125,7 @@ export function RecordExpenseModal({
     >
       <div
         className="fixed inset-0 bg-slate-950/35 backdrop-blur-[2px] transition-opacity"
-        onClick={onClose}
+        onClick={() => requestCloseRef.current()}
         aria-hidden="true"
       />
 
@@ -123,7 +146,7 @@ export function RecordExpenseModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => requestCloseRef.current()}
             aria-label="Close dialog"
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
@@ -243,7 +266,7 @@ export function RecordExpenseModal({
           <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => requestCloseRef.current()}
               className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               Cancel

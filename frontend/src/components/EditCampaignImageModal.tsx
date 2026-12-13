@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { X } from 'lucide-react';
 import type { Campaign } from '../types/disasterFund';
@@ -19,19 +19,36 @@ export function EditCampaignImageModal({
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const lastCampaignIdRef = useRef<string | null>(null);
+
+  const isDirty = Boolean(campaign && (imageUrl ?? null) !== (campaign.imageUrl ?? null));
+  const requestCloseRef = useRef<() => void>(() => {});
+  requestCloseRef.current = () => {
+    if (saving) return;
+    if (isDirty && typeof window !== 'undefined') {
+      if (!window.confirm('You have unsaved cover image changes. Discard changes?')) return;
+    }
+    onClose();
+  };
 
   useEffect(() => {
-    if (!campaign) return;
-    setImageUrl(campaign.imageUrl ?? null);
-    setSaving(false);
-    setError(null);
+    if (!campaign) {
+      lastCampaignIdRef.current = null;
+      return;
+    }
+    if (lastCampaignIdRef.current !== campaign.id) {
+      lastCampaignIdRef.current = campaign.id;
+      setImageUrl(campaign.imageUrl ?? null);
+      setSaving(false);
+      setError(null);
+    }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') requestCloseRef.current();
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [campaign, onClose]);
+  }, [campaign]);
 
   if (!campaign) return null;
 
@@ -65,7 +82,7 @@ export function EditCampaignImageModal({
     >
       <div
         className="fixed inset-0 bg-slate-950/35 backdrop-blur-[2px]"
-        onClick={onClose}
+        onClick={() => requestCloseRef.current()}
         aria-hidden="true"
       />
       <div className="relative z-10 w-full max-w-lg rounded-2xl border border-slate-200/90 bg-white shadow-[0_24px_64px_rgba(15,23,42,0.18)]">
@@ -83,7 +100,7 @@ export function EditCampaignImageModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => requestCloseRef.current()}
             aria-label="Close image editor"
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
@@ -102,7 +119,7 @@ export function EditCampaignImageModal({
           <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => requestCloseRef.current()}
               className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               Cancel
