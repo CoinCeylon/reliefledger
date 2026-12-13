@@ -18,14 +18,23 @@ import {
 import type { Campaign, DistributionRecord } from '../types/disasterFund';
 import {
   fetchBeneficiaryCommitments,
+  fetchMidnightServiceHealth,
   MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS,
   MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
   partitionBeneficiaryCommitments,
   registerAnonymousBeneficiary,
+  registerAnonymousBeneficiaryWithLace,
   resolveLinkedDistribution,
   type BeneficiaryCommitment,
   type RegisteredBeneficiary,
 } from '../services/midnight/midnightClaimCodeService';
+import type { ConnectedAPI } from '@midnight-ntwrk/dapp-connector-api';
+import {
+  connectMidnightWallet,
+  formatMidnightWalletError,
+} from '../services/midnight/midnightWalletService';
+import type { MidnightExecutionMode } from '../services/midnight/laceAssistedPocService';
+import { LaceFallbackBanner } from '../components/midnight/LaceFallbackBanner';
 import {
   verifyMidnightProofOnPreview,
   type MidnightPublicVerificationResult,
@@ -91,6 +100,35 @@ export function BeneficiariesPage({
   const [regNote, setRegNote] = useState('');
   const [registeringCode, setRegisteringCode] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
+  const [executionMode, setExecutionMode] = useState<MidnightExecutionMode>('backend-automated');
+  const [laceApi, setLaceApi] = useState<ConnectedAPI | null>(null);
+  const [laceAddress, setLaceAddress] = useState<string | null>(null);
+  const [laceProgress, setLaceProgress] = useState<string | null>(null);
+
+  const refreshMidnightExecutionMode = useCallback(async () => {
+    const health = await fetchMidnightServiceHealth();
+    setExecutionMode(health.executionMode);
+    return health.executionMode;
+  }, []);
+
+  useEffect(() => {
+    void refreshMidnightExecutionMode();
+  }, [refreshMidnightExecutionMode]);
+
+  const handleConnectLaceFallback = async () => {
+    setRegError(null);
+    try {
+      const { api, snapshot } = await connectMidnightWallet();
+      if (!snapshot.hasSufficientDust) {
+        setRegError('Insufficient tDUST in Lace Midnight Preview to fund transaction fees.');
+        return;
+      }
+      setLaceApi(api);
+      setLaceAddress(snapshot.shortAddress);
+    } catch (err) {
+      setRegError(formatMidnightWalletError(err));
+    }
+  };
   const [issuedCode, setIssuedCode] = useState<RegisteredBeneficiary | null>(null);
   const [claimQrDataUrl, setClaimQrDataUrl] = useState<string | null>(null);
   const [codeCopied, setCodeCopied] = useState(false);
@@ -233,12 +271,26 @@ export function BeneficiariesPage({
       reservedEntitlementId = resv.entitlementId;
     }
 
-    const res = await registerAnonymousBeneficiary(
-      regCampaignId,
-      regNote,
-      fetch,
-      reservedEntitlementId,
-    );
+    const activeMode = registeringCode ? executionMode : await refreshMidnightExecutionMode();
+    if (activeMode === 'unavailable') {
+      setRegisteringCode(false);
+      setRegError('Midnight transaction and proving services are currently unavailable.');
+      return;
+    }
+
+    const res =
+      activeMode === 'lace-assisted'
+        ? await registerAnonymousBeneficiaryWithLace(regCampaignId, regNote, reservedEntitlementId, {
+            connectedApi: laceApi,
+            onProgress: (msg) => setLaceProgress(msg),
+          })
+        : await registerAnonymousBeneficiary(
+            regCampaignId,
+            regNote,
+            fetch,
+            reservedEntitlementId,
+          );
+    setLaceProgress(null);
     setRegisteringCode(false);
     if (res.error || !res.data) {
       if (reservedEntitlementId) {
@@ -672,6 +724,22 @@ export function BeneficiariesPage({
             </div>
           )}
         </div>
+
+        <LaceFallbackBanner
+          executionMode={executionMode}
+          laceConnected={Boolean(laceApi)}
+          laceAddress={laceAddress}
+          operationPending={registeringCode}
+          onConnectLace={() => void handleConnectLaceFallback()}
+          onContinueWithLace={() => void handleRegisterAnonymousBeneficiary()}
+          onWaitForBackend={() => void refreshMidnightExecutionMode()}
+        />
+
+        {laceProgress && (
+          <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
+            {laceProgress}
+          </p>
+        )}
 
         <div className="flex flex-wrap items-center gap-3">
           <button

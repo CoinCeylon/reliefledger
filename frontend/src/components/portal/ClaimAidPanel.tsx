@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -9,16 +9,25 @@ import {
   ShieldCheck,
   WifiOff,
 } from 'lucide-react';
+import type { ConnectedAPI } from '@midnight-ntwrk/dapp-connector-api';
 import {
+  fetchMidnightServiceHealth,
   MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS,
   MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS,
   previewBeneficiaryEntitlement,
   submitBeneficiaryAcknowledgement,
   submitPublicClaimCode,
+  submitPublicClaimCodeWithLace,
   validateClaimCodeInput,
   type BeneficiaryEntitlementPreview,
   type PublicClaimStage,
 } from '../../services/midnight/midnightClaimCodeService';
+import {
+  connectMidnightWallet,
+  formatMidnightWalletError,
+} from '../../services/midnight/midnightWalletService';
+import type { MidnightExecutionMode } from '../../services/midnight/laceAssistedPocService';
+import { LaceFallbackBanner } from '../midnight/LaceFallbackBanner';
 import {
   verifyMidnightProofOnPreview,
   type MidnightPublicVerificationResult,
@@ -53,6 +62,34 @@ export function ClaimAidPanel({ campaignId, campaignName }: ClaimAidPanelProps) 
   const [receivedQtyByItem, setReceivedQtyByItem] = useState<Record<string, string>>({});
   const [ackNote, setAckNote] = useState('');
   const [ackBusy, setAckBusy] = useState(false);
+  const [executionMode, setExecutionMode] = useState<MidnightExecutionMode>('backend-automated');
+  const [laceApi, setLaceApi] = useState<ConnectedAPI | null>(null);
+  const [laceAddress, setLaceAddress] = useState<string | null>(null);
+
+  const refreshHealth = async () => {
+    const health = await fetchMidnightServiceHealth();
+    setExecutionMode(health.executionMode);
+    return health.executionMode;
+  };
+
+  useEffect(() => {
+    void refreshHealth();
+  }, []);
+
+  const handleConnectLace = async () => {
+    setStatusMessage(null);
+    try {
+      const { api, snapshot } = await connectMidnightWallet();
+      if (!snapshot.hasSufficientDust) {
+        setStatusMessage('Insufficient tDUST in Lace Midnight Preview to fund claim fees.');
+        return;
+      }
+      setLaceApi(api);
+      setLaceAddress(snapshot.shortAddress);
+    } catch (err) {
+      setStatusMessage(formatMidnightWalletError(err));
+    }
+  };
   const [ackFeedback, setAckFeedback] = useState<string | null>(null);
 
   const isBusy = stage === 'checking-input' || stage === 'submitting-request';
@@ -137,7 +174,19 @@ export function ClaimAidPanel({ campaignId, campaignName }: ClaimAidPanelProps) 
 
     setStage('submitting-request');
     try {
-      const res = await submitPublicClaimCode(campaignId, claimCode);
+      const mode = await refreshHealth();
+      if (mode === 'unavailable') {
+        setStage('network-unavailable');
+        setStatusMessage('Midnight claim and proving services are currently unavailable.');
+        return;
+      }
+      const res =
+        mode === 'lace-assisted'
+          ? await submitPublicClaimCodeWithLace(campaignId, claimCode, {
+              connectedApi: laceApi,
+              onProgress: (msg) => setStatusMessage(msg),
+            })
+          : await submitPublicClaimCode(campaignId, claimCode);
       setStage(res.stage);
       setStatusMessage(
         res.ok
@@ -175,6 +224,16 @@ export function ClaimAidPanel({ campaignId, campaignName }: ClaimAidPanelProps) 
           <span>Zero-Knowledge Proof</span>
         </span>
       </div>
+
+      <LaceFallbackBanner
+        executionMode={executionMode}
+        laceConnected={Boolean(laceApi)}
+        laceAddress={laceAddress}
+        operationPending={isBusy}
+        onConnectLace={() => void handleConnectLace()}
+        onContinueWithLace={() => void handleClaim()}
+        onWaitForBackend={() => void refreshHealth()}
+      />
 
       <div className="space-y-3">
         <label className="block text-xs font-medium text-slate-700">

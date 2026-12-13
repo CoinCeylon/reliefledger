@@ -1,6 +1,8 @@
 import http from 'node:http';
 import { randomBytes, createHash } from 'node:crypto';
 import { HttpError, isUuid } from './supabase.js';
+import { inspectContractCallsFromTxHex } from './lace-assisted-poc.js';
+import type { DurableMidnightReservationStore } from './supabaseReservationStore.js';
 
 export interface V2ServiceDeps {
   network: string;
@@ -45,6 +47,18 @@ export interface V2ServiceDeps {
     attempt?: number;
     lastError?: string | null;
   };
+  getProvingReady?: () => Promise<boolean>;
+  prepareRegisterPreBinding?: (
+    secret: Uint8Array,
+    campaignIdBytes: Uint8Array,
+    walletKeys: { coinPublicKey: string; encryptionPublicKey: string },
+  ) => Promise<{ preBindingTxHex: string; callFingerprint: string }>;
+  prepareClaimPreBinding?: (
+    secret: Uint8Array,
+    campaignIdBytes: Uint8Array,
+    walletKeys: { coinPublicKey: string; encryptionPublicKey: string },
+  ) => Promise<{ preBindingTxHex: string; callFingerprint: string }>;
+  reservations?: DurableMidnightReservationStore;
 }
 
 export const campaignHash = (uuid: string): Uint8Array =>
@@ -174,6 +188,28 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
     const cHash = campaignHash(campaignId);
     const commitment = deps.computeCommitmentHex(secret, cHash);
 
+    let reservationId: string | null = null;
+    if (deps.reservations) {
+      try {
+        const resv = await deps.reservations.createReservation({
+          operation: 'register',
+          providerMode: 'backend-automated',
+          campaignId,
+          organizationId: campaign.organization_id,
+          commitmentHex: commitment,
+          expectedContractAddress: deps.contractAddress,
+          expectedEntryPoint: 'registerBeneficiary',
+          callFingerprint: null,
+        });
+        reservationId = resv.id;
+      } catch (err: any) {
+        if (err?.statusCode === 409) {
+          return sendJson(res, 409, { error: err.message });
+        }
+        throw err;
+      }
+    }
+
     const insertPayload: Record<string, unknown> = {
       organization_id: campaign.organization_id,
       campaign_id: campaignId,
@@ -189,6 +225,9 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
 
     try {
       const txId = await deps.submitRegister(secret, cHash);
+      if (reservationId && deps.reservations) {
+        await deps.reservations.markSubmitted(reservationId, txId).catch(() => undefined);
+      }
       await deps.rest.servicePatch('beneficiary_commitments', row.id, {
         status: 'registered',
         tx_id: txId,
@@ -204,6 +243,9 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
         contractVersion: 'v2',
       });
     } catch (e: unknown) {
+      if (reservationId && deps.reservations) {
+        await deps.reservations.markFailed(reservationId).catch(() => undefined);
+      }
       await deps.rest.servicePatch('beneficiary_commitments', row.id, { status: 'failed' }).catch(() => undefined);
       const raw = e instanceof Error ? e.message : String(e);
       deps.logger.error(`register failed: ${sanitizeErrorMessage(raw)}`);
@@ -253,8 +295,33 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
       }
     }
 
+    let reservationId: string | null = null;
+    if (deps.reservations) {
+      try {
+        const resv = await deps.reservations.createReservation({
+          operation: 'claim',
+          providerMode: 'backend-automated',
+          campaignId,
+          organizationId: campaign.organization_id,
+          commitmentHex,
+          expectedContractAddress: deps.contractAddress,
+          expectedEntryPoint: 'claimAid',
+          callFingerprint: null,
+        });
+        reservationId = resv.id;
+      } catch (err: any) {
+        if (err?.statusCode === 409) {
+          return sendJson(res, 409, { error: 'This claim code has already claimed aid or has an active claim in progress.' });
+        }
+        throw err;
+      }
+    }
+
     try {
       const txId = await deps.submitClaim(secret, cHash);
+      if (reservationId && deps.reservations) {
+        await deps.reservations.markSubmitted(reservationId, txId).catch(() => undefined);
+      }
       if (deps.rest.findCommitmentByHash) {
         const match = await deps.rest.findCommitmentByHash(campaignId, commitmentHex).catch(() => null);
         if (match?.id) {
@@ -277,6 +344,9 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
         message: 'Claim accepted. Midnight verified campaign-bound eligibility without learning who you are.',
       });
     } catch (e: unknown) {
+      if (reservationId && deps.reservations) {
+        await deps.reservations.markFailed(reservationId).catch(() => undefined);
+      }
       const msg = e instanceof Error ? e.message : String(e);
       deps.logger.warn(`claim rejected: ${sanitizeErrorMessage(msg)}`);
       if (/already|nullifier|spent|claimed/i.test(msg)) {
@@ -426,6 +496,239 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
     return sendJson(res, result.idempotent ? 200 : 201, result);
   }
 
+  async function handleRegisterPrepare(req: http.IncomingMessage, res: http.ServerResponse) {
+    if (isRateLimited('auth', req)) return sendJson(res, 429, { error: 'Too many requests. Wait a minute.' });
+    const auth = req.headers.authorization ?? '';
+    const jwt = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+    if (!jwt) return sendJson(res, 401, { error: 'Sign in first.' });
+
+    if (!deps.prepareRegisterPreBinding || !deps.reservations) {
+      return sendJson(res, 501, { error: 'Lace-assisted proving is not configured on this server.' });
+    }
+    const provingReady = deps.getProvingReady ? await deps.getProvingReady() : false;
+    if (!provingReady) {
+      return sendJson(res, 503, { error: 'Midnight proof server is unavailable.' });
+    }
+
+    const body = await readJsonBody(req);
+    const campaignId = body.campaignId;
+    const label = body.label;
+    const entitlementId = body.entitlementId;
+    const coinPublicKey = body.coinPublicKey;
+    const encryptionPublicKey = body.encryptionPublicKey;
+
+    if (typeof campaignId !== 'string' || !isUuid(campaignId)) {
+      return sendJson(res, 400, { error: 'campaignId must be a UUID.' });
+    }
+    if (entitlementId !== undefined && entitlementId !== null && (typeof entitlementId !== 'string' || !isUuid(entitlementId))) {
+      return sendJson(res, 400, { error: 'entitlementId must be a UUID.' });
+    }
+    if (typeof label === 'string' && /@|\d{9,}/.test(label)) {
+      return sendJson(res, 400, { error: 'Optional reference must not contain email addresses, phone numbers, or national IDs.' });
+    }
+    if (typeof coinPublicKey !== 'string' || typeof encryptionPublicKey !== 'string' || !coinPublicKey || !encryptionPublicKey) {
+      return sendJson(res, 400, { error: 'Lace coinPublicKey and encryptionPublicKey are required.' });
+    }
+
+    const campaign = await deps.rest.serviceGetCampaign(campaignId);
+    if (!campaign) return sendJson(res, 404, { error: 'Campaign not found.' });
+    const member = await deps.rest.userIsOrgMember(campaign.organization_id, jwt);
+    if (!member) {
+      return sendJson(res, 403, { error: 'Only members of this campaign\'s organisation can register beneficiaries.' });
+    }
+
+    const secret = new Uint8Array(randomBytes(32));
+    const cHash = campaignHash(campaignId);
+    const commitmentHex = deps.computeCommitmentHex(secret, cHash);
+
+    const proved = await deps.prepareRegisterPreBinding(secret, cHash, {
+      coinPublicKey,
+      encryptionPublicKey,
+    });
+
+    const reservation = await deps.reservations.createReservation({
+      operation: 'register',
+      providerMode: 'lace-assisted',
+      campaignId,
+      organizationId: campaign.organization_id,
+      commitmentHex,
+      expectedContractAddress: deps.contractAddress,
+      expectedEntryPoint: 'registerBeneficiary',
+      callFingerprint: proved.callFingerprint,
+    });
+
+    return sendJson(res, 200, {
+      ok: true,
+      operationId: reservation.id,
+      expiresAt: reservation.expires_at,
+      preBindingTxHex: proved.preBindingTxHex,
+      callFingerprint: proved.callFingerprint,
+      commitmentHex,
+      claimCode: formatClaimCode(toHex(secret)),
+    });
+  }
+
+  async function handleClaimPrepare(req: http.IncomingMessage, res: http.ServerResponse) {
+    if (isRateLimited('claim', req)) return sendJson(res, 429, { error: 'Too many attempts. Wait a minute.' });
+    if (!deps.prepareClaimPreBinding || !deps.reservations) {
+      return sendJson(res, 501, { error: 'Lace-assisted proving is not configured on this server.' });
+    }
+    const provingReady = deps.getProvingReady ? await deps.getProvingReady() : false;
+    if (!provingReady) {
+      return sendJson(res, 503, { error: 'Midnight proof server is unavailable.' });
+    }
+
+    const body = await readJsonBody(req);
+    const campaignId = body.campaignId;
+    const claimCode = body.claimCode;
+    const coinPublicKey = body.coinPublicKey;
+    const encryptionPublicKey = body.encryptionPublicKey;
+    if (typeof campaignId !== 'string' || !isUuid(campaignId)) {
+      return sendJson(res, 400, { error: 'campaignId must be a UUID.' });
+    }
+    const secret = parseClaimCode(claimCode);
+    if (!secret) {
+      return sendJson(res, 400, { error: 'The claim code must be 64 hex characters (dashes allowed).' });
+    }
+    if (typeof coinPublicKey !== 'string' || typeof encryptionPublicKey !== 'string' || !coinPublicKey || !encryptionPublicKey) {
+      return sendJson(res, 400, { error: 'Lace coinPublicKey and encryptionPublicKey are required.' });
+    }
+
+    const campaign = await deps.rest.serviceGetCampaign(campaignId);
+    if (!campaign || campaign.is_published !== true) {
+      return sendJson(res, 404, { error: 'Campaign not found.' });
+    }
+
+    const cHash = campaignHash(campaignId);
+    const commitmentHex = deps.computeCommitmentHex(secret, cHash);
+
+    if (deps.rest.findCommitmentByHash) {
+      const precheck = await deps.rest.findCommitmentByHash(campaignId, commitmentHex).catch(() => null);
+      if (precheck) {
+        if (precheck.claim_status === 'claimed' || precheck.claim_status === 'fulfilled') {
+          return sendJson(res, 409, { error: 'This claim code has already claimed aid for this campaign.' });
+        }
+        if (precheck.status && precheck.status !== 'registered') {
+          return sendJson(res, 403, { error: 'This claim code is not registered for this campaign.' });
+        }
+      }
+    }
+
+    const proved = await deps.prepareClaimPreBinding(secret, cHash, {
+      coinPublicKey,
+      encryptionPublicKey,
+    });
+
+    const reservation = await deps.reservations.createReservation({
+      operation: 'claim',
+      providerMode: 'lace-assisted',
+      campaignId,
+      organizationId: campaign.organization_id,
+      commitmentHex,
+      expectedContractAddress: deps.contractAddress,
+      expectedEntryPoint: 'claimAid',
+      callFingerprint: proved.callFingerprint,
+    });
+
+    return sendJson(res, 200, {
+      ok: true,
+      operationId: reservation.id,
+      expiresAt: reservation.expires_at,
+      preBindingTxHex: proved.preBindingTxHex,
+      callFingerprint: proved.callFingerprint,
+    });
+  }
+
+  async function handleReconcileTx(req: http.IncomingMessage, res: http.ServerResponse) {
+    if (isRateLimited('claim', req)) return sendJson(res, 429, { error: 'Too many requests. Wait a minute.' });
+    if (!deps.reservations) {
+      return sendJson(res, 501, { error: 'Durable reservation store is not configured.' });
+    }
+    const body = await readJsonBody(req);
+    const operationId = body.operationId;
+    let txIdentifier = body.txIdentifier;
+    const balancedTxHex = body.balancedTxHex;
+    const label = body.label;
+    const entitlementId = body.entitlementId;
+
+    if (typeof operationId !== 'string' || !isUuid(operationId)) {
+      return sendJson(res, 400, { error: 'operationId must be a UUID.' });
+    }
+    if (typeof txIdentifier !== 'string' && typeof balancedTxHex === 'string') {
+      const inspected = inspectContractCallsFromTxHex(balancedTxHex, 'binding');
+      txIdentifier = inspected.identifiers[0];
+    }
+    if (typeof txIdentifier !== 'string') {
+      return sendJson(res, 400, { error: 'txIdentifier or balancedTxHex is required.' });
+    }
+
+    const result = await deps.reservations.reconcileTransaction({ operationId, txIdentifier });
+    if (!result.ok || !result.reservation || !result.txHash) {
+      return sendJson(res, result.statusCode, { ok: false, error: result.error });
+    }
+
+    const resv = result.reservation;
+    if (resv.operation === 'register') {
+      const existing = deps.rest.findCommitmentByHash
+        ? await deps.rest.findCommitmentByHash(resv.campaign_id, resv.commitment_hex).catch(() => null)
+        : null;
+      let commitmentId = existing?.id;
+      if (!commitmentId) {
+        const inserted = await deps.rest.serviceInsert('beneficiary_commitments', {
+          organization_id: resv.organization_id,
+          campaign_id: resv.campaign_id,
+          commitment: resv.commitment_hex,
+          label: typeof label === 'string' && label.trim() ? label.trim().slice(0, 40) : null,
+          status: 'registered',
+          tx_id: result.txHash,
+          contract_version: 'v2',
+          contract_address: deps.contractAddress,
+          claim_status: 'unclaimed',
+        });
+        commitmentId = inserted.id;
+      } else {
+        await deps.rest.servicePatch('beneficiary_commitments', commitmentId, {
+          status: 'registered',
+          tx_id: result.txHash,
+        });
+      }
+      if (typeof entitlementId === 'string' && isUuid(entitlementId) && deps.rest.linkEntitlementToCommitment) {
+        await deps.rest.linkEntitlementToCommitment(entitlementId, commitmentId, resv.commitment_hex, resv.campaign_id);
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        idempotent: result.idempotent,
+        id: commitmentId,
+        txId: result.txHash,
+        contractAddress: deps.contractAddress,
+        contractVersion: 'v2',
+      });
+    }
+
+    // operation === 'claim'
+    if (deps.rest.findCommitmentByHash) {
+      const match = await deps.rest.findCommitmentByHash(resv.campaign_id, resv.commitment_hex).catch(() => null);
+      if (match?.id) {
+        await deps.rest.servicePatch('beneficiary_commitments', match.id, {
+          claim_status: 'claimed',
+          claim_tx_id: result.txHash,
+        });
+        if (deps.rest.updateEntitlementStatusByCommitment) {
+          await deps.rest.updateEntitlementStatusByCommitment(match.id, 'claim_confirmed').catch(() => undefined);
+        }
+      }
+    }
+
+    return sendJson(res, 200, {
+      ok: true,
+      idempotent: result.idempotent,
+      txId: result.txHash,
+      contractAddress: deps.contractAddress,
+      contractVersion: 'v2',
+      message: 'Claim verified on Midnight Preview and reconciled.',
+    });
+  }
+
   return async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
     const origin = req.headers.origin;
     if (origin && deps.allowedOrigins.includes(origin)) {
@@ -443,12 +746,14 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
       const path = new URL(req.url ?? '/', 'http://localhost').pathname;
       if (req.method === 'GET' && path === '/health') {
         const chain = deps.getBlockchainStatus?.() ?? { ready: true, status: 'ready' };
+        const provingReady = deps.getProvingReady ? await deps.getProvingReady() : chain.ready;
         return sendJson(res, 200, {
           ok: true,
           network: deps.network,
           contractAddress: deps.contractAddress,
           contractVersion: 'v2',
           blockchainReady: chain.ready,
+          provingReady,
           status: chain.status,
           ...(chain.lastError ? { lastError: chain.lastError } : {}),
         });
@@ -469,7 +774,10 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
         }
       }
       if (req.method === 'POST' && path === '/register') return await handleRegister(req, res);
+      if (req.method === 'POST' && path === '/register/prepare') return await handleRegisterPrepare(req, res);
       if (req.method === 'POST' && path === '/claim') return await handleClaim(req, res);
+      if (req.method === 'POST' && path === '/claim/prepare') return await handleClaimPrepare(req, res);
+      if (req.method === 'POST' && path === '/tx/reconcile') return await handleReconcileTx(req, res);
       if (req.method === 'POST' && path === '/entitlement/preview') {
         return await handleEntitlementPreview(req, res);
       }
