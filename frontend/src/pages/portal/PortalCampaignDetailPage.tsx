@@ -542,11 +542,11 @@ export function PortalCampaignDetailPage({
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
                         <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
                           <span className="text-[11px] text-slate-500 block">
-                            Campaign Eligibility Policy
+                            Eligibility Verification Mode
                           </span>
-                          <code className="font-mono text-[11px] font-semibold text-[#0B1F3A] break-all">
-                            {campaign.midnightPolicyId || 'Not registered yet'}
-                          </code>
+                          <span className="font-mono text-[11px] font-semibold text-[#0B1F3A] break-all">
+                            {campaign.midnightPolicyId || 'Private claim-code verification'}
+                          </span>
                         </div>
                         <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
                           <span className="text-[11px] text-slate-500 block">

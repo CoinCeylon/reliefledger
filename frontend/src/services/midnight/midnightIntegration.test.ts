@@ -32,6 +32,7 @@ import {
 } from './midnightPublicVerification';
 import {
   computeBeneficiariesSummary,
+  computeClaimCodeOverviewStats,
   filterEligibilityClaimDistributions,
 } from './beneficiariesAnalytics';
 import {
@@ -775,4 +776,59 @@ test('Public claim-code service (1bbdd860...) validates input, handles duplicate
   const linkRes = await linkClaimToDistribution('cmt-1', 'dist-1', offlineFetch);
   assert.equal(linkRes.ok, false);
   assert.ok(linkRes.error && linkRes.error.length > 0);
+});
+
+test('Unified Beneficiaries overview stats separate registered, claimed, awaiting handoff, and fulfilled', () => {
+  const stats = computeClaimCodeOverviewStats([
+    {
+      id: '1',
+      organizationId: 'org-1',
+      campaignId: 'camp-1',
+      commitment: 'a'.repeat(64),
+      label: 'HH-1',
+      status: 'registered',
+      txId: 'tx-1',
+      createdAt: '2026-12-13T00:00:00Z',
+      claimStatus: 'unclaimed',
+    },
+    {
+      id: '2',
+      organizationId: 'org-1',
+      campaignId: 'camp-1',
+      commitment: 'b'.repeat(64),
+      label: 'HH-2',
+      status: 'registered',
+      txId: 'tx-2',
+      createdAt: '2026-12-13T00:00:00Z',
+      claimStatus: 'claimed',
+    },
+    {
+      id: '3',
+      organizationId: 'org-1',
+      campaignId: 'camp-1',
+      commitment: 'c'.repeat(64),
+      label: 'HH-3',
+      status: 'registered',
+      txId: 'tx-3',
+      createdAt: '2026-12-13T00:00:00Z',
+      claimStatus: 'fulfilled',
+      distributionId: 'dist-3',
+    },
+    {
+      id: '4',
+      organizationId: 'org-1',
+      campaignId: 'camp-1',
+      commitment: 'd'.repeat(64),
+      label: 'HH-4',
+      status: 'failed',
+      txId: null,
+      createdAt: '2026-12-13T00:00:00Z',
+      claimStatus: 'unclaimed',
+    },
+  ]);
+
+  assert.equal(stats.registeredCredentials, 3);
+  assert.equal(stats.confirmedClaims, 2);
+  assert.equal(stats.awaitingHandoff, 1);
+  assert.equal(stats.completedHandoffs, 1);
 });

@@ -1,8 +1,49 @@
 import type { Campaign, DistributionRecord } from '../../types/disasterFund';
+import type { BeneficiaryCommitment } from './midnightClaimCodeService';
 import {
   parseMidnightProofReference,
   type MidnightPublicVerificationResult,
 } from './midnightPublicVerification';
+
+export interface ClaimCodeOverviewStats {
+  registeredCredentials: number;
+  confirmedClaims: number;
+  awaitingHandoff: number;
+  completedHandoffs: number;
+}
+
+/**
+ * Computes overview counts strictly from Protocol B commitment & fulfillment records.
+ * Never equates registered credentials with unique humans or claims with physical deliveries.
+ */
+export function computeClaimCodeOverviewStats(
+  commitments: BeneficiaryCommitment[],
+): ClaimCodeOverviewStats {
+  let registeredCredentials = 0;
+  let confirmedClaims = 0;
+  let awaitingHandoff = 0;
+  let completedHandoffs = 0;
+
+  for (const row of commitments) {
+    if (row.status === 'registered') {
+      registeredCredentials += 1;
+    }
+    if (row.claimStatus === 'claimed') {
+      confirmedClaims += 1;
+      awaitingHandoff += 1;
+    } else if (row.claimStatus === 'fulfilled') {
+      confirmedClaims += 1;
+      completedHandoffs += 1;
+    }
+  }
+
+  return {
+    registeredCredentials,
+    confirmedClaims,
+    awaitingHandoff,
+    completedHandoffs,
+  };
+}
 
 export type ClaimFilterStatus = 'all' | 'confirmed' | 'local-only' | 'pending-or-invalid';
 

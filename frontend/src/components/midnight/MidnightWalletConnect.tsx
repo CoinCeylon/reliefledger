@@ -221,7 +221,7 @@ export function MidnightWalletConnect() {
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-hidden={true} />
           )}
           <div>
-            <span className="font-semibold text-[#0B1F3A]">Local ZK Proof Server (`localhost:6300`): </span>
+            <span className="font-semibold text-[#0B1F3A]">Local ZK Proof Server: </span>
             <span className="text-slate-600">
               {proofServer?.available
                 ? 'Healthy and ready for local proving'
