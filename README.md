@@ -127,100 +127,119 @@ Verify Midnight transactions directly against the public Midnight Preview GraphQ
 
 ---
 
-## Clean-Machine Setup Instructions
+## Evaluation & Reproduction Paths
 
-Judges **do not** need our private wallet seed or organizer secret to inspect the codebase, explore the UI, run automated tests, or verify public blockchain records. Note that cloning the repository alone does **not** automatically provide a live Midnight backend—live claim issuance/redemption requires running the Docker proof server and `midnight/src/service/server-v2.ts` (Path C).
+Judges **do not** need our private wallet seed, organizer secret, Supabase service-role key, or laptop Cloudflare tunnel to inspect, test, or reproduce DisasterFund.
 
-### Path A: Quick Frontend / Demo Exploration (No Supabase, Wallets, or Docker Required)
-1. **Prerequisites:** Node.js `>= 22.0.0`, npm, Git.
-2. **Clone `main` and start the frontend:**
+> **Important Security Note (Proof Server vs. Organizer Authority):**  
+> Running a local Midnight proof server (`midnightntwrk/proof-server:9.0.2` on `127.0.0.1:6300`) only computes zero-knowledge proofs locally. It does **not** grant organizer authority over our existing deployed contract (`4c33e685470e373634b05a0e4d82af642e1c4cf01444c7abdc671b096ebf8b37`), because `organizerAuthority` is cryptographically bound on-chain in the `eligibility-v2.compact` constructor (`persistentCommit`) to the original deployer's secret. To issue new registrations or claims on-chain independently, an evaluator deploys a fresh `eligibility-v2.compact` instance under their own organizer secret (Path 3).
+
+---
+
+### Path 1: Quick Evaluation (No Setup Required)
+Evaluate the live product, public blockchain evidence, and UI immediately:
+1. **Hosted Frontend:** Open https://disasterfund-five.vercel.app (or `/portal` for the public transparency portal).
+2. **Existing Public Blockchain Evidence:**
+   - **Cardano Preprod Report Anchor:** View campaign `Pera flooad` (`/portal/campaigns/0bb68ad0-8798-42e4-84b8-82b303e68888`) and verify transaction [`d40e53ec...49c0fe`](https://preprod.cardanoscan.io/transaction/d40e53ec21147f5f3f50cf2934bf54440f375328dbe659667c72c32b4949c0fe) independently via the deployed `cardano-public-verify` Edge Function (Koios Preprod) and run the read-only **Financial Tamper Detection** demo.
+   - **Midnight Preview Verification:** Public Midnight claim proofs on `4c33e685470e373634b05a0e4d82af642e1c4cf01444c7abdc671b096ebf8b37` verify directly against the public Midnight Preview GraphQL indexer (`https://indexer.preview.midnight.network/api/v4/graphql`) without any wallet or proof server.
+3. **Demo Mode (No Account or Backend Needed):** Open `/dashboard` and click **Open Fictional Demo Sandbox** to explore NGO campaign, expense, beneficiary, and distribution workflows with consistent synthetic data.
+4. **Demo Video:** *Pending — Official 3-minute demonstration video URL will be added here once supplied (see [DEMO.md](./DEMO.md)).*
+
+---
+
+### Path 2: Automated Technical Evaluation (Fresh Clone, 66 Tests, Zero Private Credentials)
+Verify all TypeScript checks, compiled Compact circuit tests, backend handler tests, frontend unit tests, and the production build from a clean clone without any `.env` files, Docker containers, or wallet seeds:
+1. **Prerequisites:** Node.js `>= 22.0.0`, npm, Git (tested on Windows 11 + PowerShell and Linux/macOS shells).
+2. **Clone `main`:**
    ```bash
    git clone https://github.com/CoinCeylon/reliefledger.git
-   cd reliefledger/frontend
-   npm ci
-   npm run dev -- --port 3000
+   cd reliefledger
    ```
-3. Open `http://localhost:3000/dashboard` and click **Open Fictional Demo Sandbox** to explore NGO operations with consistent demo figures, or configure `frontend/.env.local` (Path C) to connect to Supabase.
-
-### Path B: Automated Technical Verification (All 66 Tests + TypeScript + Build)
-1. **Compiled Midnight Protocol A prototype (`8/8` tests):**
+3. **Compiled Midnight Protocol A prototype (`8/8` tests):**
    ```bash
    cd prototypes/midnight-eligibility
    npm ci
    npm run typecheck && npm test
    ```
-2. **Midnight Protocol B v2 compiled circuits & backend handler (`8/8` tests):**
+4. **Midnight Protocol B v2 compiled circuits & backend handler (`8/8` tests):**
    ```bash
    cd ../../midnight
    npm install --legacy-peer-deps
    npx vitest run src/test/eligibility-v2.test.ts src/test/server-v2.test.ts
    ```
-3. **Frontend TypeScript check, unit tests (`50/50`), and production build:**
+5. **Frontend lint, unit tests (`50/50`), and production build:**
    ```bash
    cd ../frontend
    npm ci
    npm run lint && npm test && npm run build
    ```
 
-### Mode B: Local Application Development (With Your Own Supabase Project)
-6. **Configure Supabase:** Create a Supabase project and link it with the Supabase CLI (`npx supabase link --project-ref <your-project-ref>`).
-7. **Apply database migrations:**
-   ```bash
-   npx supabase db push --remote --include-all
-   ```
-8. **Deploy Cardano public verification Edge Function:**
+---
+
+### Path 3: Independent Full-Stack Reproduction (Evaluator's Own Supabase & Midnight Authority)
+Run the entire stack independently under your own Supabase project, Midnight Preview wallet, and `eligibility-v2.compact` contract deployment:
+
+1. **Prerequisites:**
+   - **OS:** Windows 10/11 (PowerShell 5.1+ / WSL2), macOS, or Linux.
+   - **Runtime:** Node.js `>= 22.0.0`, npm, Git, Docker Desktop / Docker Engine (with `>= 4 GB` RAM allocated for the Midnight ZK proof server).
+2. **Supabase Project & Migrations:**
+   - Create a free Supabase project and link it via CLI:
+     ```bash
+     npx supabase link --project-ref <your-project-ref>
+     npx supabase db push --remote --include-all
+     ```
+   - In **Supabase Dashboard → Authentication → URL Configuration**, add `http://localhost:3000` (and `http://localhost:3000/**`) to **Redirect URLs**.
+3. **Deploy Cardano Verification Edge Functions:**
    ```bash
    npx supabase functions deploy cardano-public-verify --project-ref <your-project-ref>
    npx supabase functions deploy cardano-preprod --project-ref <your-project-ref>
    ```
-9. **Configure frontend environment (`frontend/.env.local`):** Copy `frontend/.env.example` and set:
-   ```env
-   VITE_SUPABASE_URL="https://<your-project-ref>.supabase.co"
-   VITE_SUPABASE_ANON_KEY="<your-supabase-anon-key>"
-   VITE_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS="4c33e685470e373634b05a0e4d82af642e1c4cf01444c7abdc671b096ebf8b37"
+4. **Start the Midnight Docker Proof Server (`127.0.0.1:6300` private loopback):**
+   ```bash
+   docker run -d --name disasterfund-midnight-proof-server --restart unless-stopped -p 127.0.0.1:6300:6300 midnightntwrk/proof-server:9.0.2
    ```
-10. **Start the frontend:**
-    ```bash
-    cd frontend
-    npm run dev -- --port 3000
-    ```
-    Open `http://localhost:3000/portal`.
+   *(Or use `docker compose -f midnight/compose.yml up -d proof-server`. Verify with `curl http://127.0.0.1:6300/health`.)*
+5. **Generate & Fund an Independent Midnight Preview Wallet:**
+   ```bash
+   cd midnight
+   npm install --legacy-peer-deps
+   npm run new-wallet:preview
+   ```
+   - Copy `midnight/.env.example` to `midnight/.env.preview`, set `MIDNIGHT_PREVIEW_SEED` to the generated seed, and fund the printed `mn_addr_preview...` address with `tNIGHT` from the Midnight Preview faucet (and wait for `tDUST` generation).
+6. **Generate Organizer Secret & Deploy Your Own `eligibility-v2.compact` Contract:**
+   - Optionally set `MIDNIGHT_ORGANIZER_SECRET_HEX` (64 hex chars) in `midnight/.env.preview`, or let the deploy script generate a fresh cryptographic secret automatically:
+     ```bash
+     npm run deploy:v2:preview
+     ```
+   - This deploys `midnight/contracts/eligibility-v2.compact` under your own `organizerAuthority` and writes `midnight/deployment-v2.preview.json` (gitignored).
+7. **Configure & Start the Independent Midnight v2 Backend (`127.0.0.1:8788`):**
+   - Fill in `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and `ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173` in `midnight/.env.preview`.
+   - Start the backend:
+     ```bash
+     npm run serve:v2:preview
+     ```
+   - Wait for initial Preview wallet sync to complete and `http://127.0.0.1:8788/health` to return `{"ok":true,...}`.
+8. **Configure & Start the Frontend (`frontend/.env.local`):**
+   - Copy `frontend/.env.example` to `frontend/.env.local` and set:
+     ```env
+     VITE_SUPABASE_URL=https://<your-project-ref>.supabase.co
+     VITE_SUPABASE_ANON_KEY=<your-supabase-anon-key>
+     VITE_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS=<your-deployed-contract-address>
+     VITE_MIDNIGHT_API_URL=http://localhost:8788
+     ```
+   - Start the dev server:
+     ```bash
+     cd ../frontend
+     npm ci
+     npm run dev -- --port 3000
+     ```
+9. **Execute Complete Workflow (Registration → Claim → Duplicate Rejection → Fulfillment):**
+   - Sign up / sign in on `http://localhost:3000/dashboard`, create & publish a campaign, open **Beneficiaries → Register beneficiary** to register a synthetic commitment on-chain and receive a one-time claim code / QR.
+   - Redeem the claim code on `http://localhost:3000/portal/campaigns/<id>`, confirm the Midnight transaction, attempt a second redemption with the same code to verify contract-level duplicate rejection, and record aid handoff in **Beneficiaries** (`/distributions/from-claim`).
 
-### Mode C: Full Blockchain-Enabled Setup (Fresh Independent Midnight v2 Deployment)
-Fresh blockchain-writing deployments require independently generated credentials and testnet funding:
-11. **Start Docker proof server (`127.0.0.1:6300`):**
-    ```bash
-    docker run -d --name disasterfund-midnight-proof-server -p 127.0.0.1:6300:6300 midnightntwrk/proof-server:9.0.2
-    ```
-12. **Generate a fresh Midnight Preview wallet:**
-    ```bash
-    cd midnight
-    npm run new-wallet:preview
-    ```
-    Save the generated seed in `midnight/.env.preview` as `MIDNIGHT_PREVIEW_SEED=...` and fund the printed `mn_addr_preview...` address with `tNIGHT` from the Midnight Preview faucet.
-13. **Configure server-side `midnight/.env.preview`:**
-    ```env
-    MIDNIGHT_PREVIEW_SEED=<your-generated-seed>
-    SUPABASE_URL=https://<your-project-ref>.supabase.co
-    SUPABASE_ANON_KEY=<your-anon-key>
-    SUPABASE_SERVICE_ROLE_KEY=<your-service-role-key>
-    ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173
-    ```
-14. **Deploy your fresh `eligibility-v2.compact` contract:**
-    ```bash
-    npm run deploy:v2:preview
-    ```
-    *(Writes `midnight/deployment-v2.preview.json` with your new `contractAddress` and `organizerSecretHex` — gitignored.)*
-15. **Start the independent Midnight v2 backend (`:8788`):**
-    ```bash
-    npm run serve:v2:preview
-    ```
-16. **Point frontend (`frontend/.env.local`) to your backend & contract:**
-    ```env
-    VITE_MIDNIGHT_API_URL="http://localhost:8788"
-    VITE_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS="<your-deployed-contract-address>"
-    ```
-    For production hosting (Vercel + HTTPS backend), see [docs/deployment/hosting-guide.md](./docs/deployment/hosting-guide.md).
+#### Verification Status of Instructions
+- **Verified in this environment:** Path 1 (hosted frontend HTTP routes, `cardano-public-verify` Edge Function, Midnight Preview GraphQL indexer), Path 2 (fresh-clone 66/66 tests, lint, typecheck, and production build), and individual Path 3 components (`midnight/compose.yml`, `proof-server:9.0.2` on `127.0.0.1:6300`, `deploy-v2.ts`, `server-v2.ts`, and Supabase migrations).
+- **Not independently executed end-to-end by an external evaluator:** Running Path 3 from scratch against a brand-new external Supabase project and newly funded third-party Midnight Preview faucet wallet has not been executed by an external judge.
 
 ### Common Troubleshooting
 - **First Midnight wallet sync takes 20–35 minutes:** `deploy-v2.ts` and `server-v2.ts` sync Midnight Preview dust state on cold start; wait for `"Midnight v2 service on http://localhost:8788"`.
