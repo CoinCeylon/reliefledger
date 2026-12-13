@@ -95,7 +95,7 @@ export function ClaimAidPanel({ campaignId, campaignName }: ClaimAidPanelProps) 
             <span>Claim Aid Privately (Beneficiaries)</span>
           </h3>
           <p className="text-xs text-slate-600 leading-relaxed">
-            No account or wallet needed. Enter or paste the one-time claim code issued by the relief organization for <strong>{campaignName}</strong>.
+            No account or wallet needed. Enter the campaign-specific credential issued for <strong>{campaignName}</strong> (permits one successful claim; no new credential is needed to check an existing claim or retry an unsuccessful one).
           </p>
         </div>
         <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700">

@@ -406,7 +406,7 @@ export function BeneficiariesPage({
             <span>Register beneficiary</span>
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Issue a private one-time claim credential for the selected campaign. Beneficiaries redeem it on the public campaign page without logging in or using a wallet.
+            Each credential is campaign-specific and permits one successful claim. Beneficiaries redeem it on the public campaign page without logging in or using a wallet—and do not need a new credential to check an existing claim or retry an unsuccessful one.
           </p>
         </div>
 

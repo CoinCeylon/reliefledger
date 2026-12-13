@@ -12,6 +12,10 @@ import {
   deriveVerificationTimelineSteps,
   getDonorStatusPresentation,
 } from './publicVerificationUx';
+import {
+  findPendingSubmittedAnchors,
+  isActiveReportAnchor,
+} from './reportAnchorService';
 import { assertNoPrivateOrPiiFields } from './reportSnapshot';
 
 const SAMPLE_TX_HASH = 'd40e53ec21147f5f3f50cf2934bf54440f375328dbe659667c72c32b4949c0fe';
@@ -258,4 +262,22 @@ test('live campaign newer than anchored snapshot & PII exclusion', () => {
 
   // 12. No private beneficiary data appears in anchored public snapshot
   assert.doesNotThrow(() => assertNoPrivateOrPiiFields(anchor.snapshotJson, 'publicSnapshot'));
+});
+
+
+test('non-blocking confirmation recovery resumes only submitted anchors with txHash and blocks duplicates', () => {
+  const base = makeAnchor();
+  const reserved = { ...base, id: 'a-reserved', confirmationStatus: 'reserved' as const, cardanoTxHash: null };
+  const submitted = { ...base, id: 'a-submitted', confirmationStatus: 'submitted' as const, cardanoTxHash: SAMPLE_TX_HASH };
+  const confirmed = { ...base, id: 'a-confirmed', confirmationStatus: 'confirmed' as const, cardanoTxHash: SAMPLE_TX_HASH };
+  const cancelled = { ...base, id: 'a-cancelled', confirmationStatus: 'cancelled' as const, cardanoTxHash: null };
+
+  const pending = findPendingSubmittedAnchors([reserved, submitted, confirmed, cancelled]);
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].id, 'a-submitted');
+
+  assert.equal(isActiveReportAnchor(reserved), true);
+  assert.equal(isActiveReportAnchor(submitted), true);
+  assert.equal(isActiveReportAnchor(confirmed), true);
+  assert.equal(isActiveReportAnchor(cancelled), false);
 });

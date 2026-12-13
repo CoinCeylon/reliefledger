@@ -111,6 +111,7 @@ Verify Midnight transactions directly against the public Midnight Preview GraphQ
 - **Long-term infrastructure funding (proposed):** Ecosystem grants, humanitarian innovation funds, and institutional transparency sponsorships.
 - **Responsible data governance:** Zero-PII on-chain design with strict database RLS and minimal retention of operational notes.
 - **Future mainnet migration (proposed):** Only after formal security audits, multi-organizer governance upgrades, and external identity-issuer integration.
+- **Reusable beneficiary credentials & recurring aid entitlements (proposed):** Future Midnight contract iterations will support reusable, multi-period credentials for recurring aid distributions while preserving campaign-bound nullifiers.
 
 ---
 

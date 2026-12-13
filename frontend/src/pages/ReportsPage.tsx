@@ -40,6 +40,7 @@ import {
   attachReportAnchorTx,
   cancelReportAnchorReservation,
   fetchCampaignReportAnchorContext,
+  findPendingSubmittedAnchors,
   reserveReportAnchor,
   updateReportAnchorVerification,
   type CampaignReportAnchorContext,
@@ -85,6 +86,12 @@ export function ReportsPage({
   const [cancellingAnchorId, setCancellingAnchorId] = useState<string | null>(null);
   const [showCanonicalJson, setShowCanonicalJson] = useState(false);
   const [copiedHash, setCopiedHash] = useState(false);
+  const [publicationTimings, setPublicationTimings] = useState<{
+    buildMs?: number;
+    signAndSubmitMs?: number;
+    attachMs?: number;
+    verifyMs?: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!selectedCampaignId && campaigns.length > 0) {
@@ -230,6 +237,7 @@ export function ReportsPage({
     setStatusNotice(null);
     setBuiltTx(null);
     setLifecycleStatus('building');
+    const buildStartedAt = performance.now();
 
     let activeReservation: ReportAnchorRecord | null = null;
     try {
@@ -252,9 +260,11 @@ export function ReportsPage({
         metadataPayload: prepared.metadataPayload,
         onStatusChange: setLifecycleStatus,
       });
+      const buildMs = Math.round(performance.now() - buildStartedAt);
+      setPublicationTimings({ buildMs });
       setBuiltTx(built);
       setStatusNotice(
-        `Reserved ${activeReservation.reportReference} and built the unsigned transaction. Review the transaction fee, SHA-256 digest, and metadata payload before signing via Eternl.`,
+        `Reserved ${activeReservation.reportReference} and built the unsigned transaction in ${(buildMs / 1000).toFixed(1)}s. Review the details before signing via Eternl.`,
       );
     } catch (err) {
       if (activeReservation) {
@@ -283,11 +293,13 @@ export function ReportsPage({
     let submittedTxHash: string | null = null;
 
     try {
+      const signStartedAt = performance.now();
       const result = await signAndSubmitTestTx({
         wallet,
         unsignedTxHex: builtTx.unsignedTxHex,
         onStatusChange: setLifecycleStatus,
       });
+      const signAndSubmitMs = Math.round(performance.now() - signStartedAt);
 
       if (result.status === 'cancelled') {
         await cancelReportAnchorReservation(reservedAnchor.id);
@@ -302,15 +314,20 @@ export function ReportsPage({
 
       if (result.txHash) {
         submittedTxHash = result.txHash;
+        const attachStartedAt = performance.now();
         const savedAnchor = await attachReportAnchorTx({
           anchorId: reservedAnchor.id,
           cardanoTxHash: result.txHash,
         });
+        const attachMs = Math.round(performance.now() - attachStartedAt);
 
+        setPublicationTimings((prev) => ({ ...prev, signAndSubmitMs, attachMs }));
         setReservedAnchor(null);
         setBuiltTx(null);
+        // Immediately release blocking loading state once txHash is durably stored
+        setLifecycleStatus('submitted');
         setStatusNotice(
-          `Submitted report anchor v${savedAnchor.reportVersion} (tx: ${savedAnchor.cardanoTxHash?.slice(0, 14)}...). Marked as "submitted" — verify block confirmation below once Koios indexes the Preprod block.`,
+          `Submitted – Awaiting Blockchain Confirmation (v${savedAnchor.reportVersion}, tx ${savedAnchor.cardanoTxHash?.slice(0, 14)}..., signed & submitted in ${(signAndSubmitMs / 1000).toFixed(1)}s). You can safely navigate away; background verification will update status once Cardano Preprod confirms the block.`,
         );
         await loadReportContext();
       }
@@ -364,6 +381,7 @@ export function ReportsPage({
     setVerifyingAnchorId(anchor.id);
     setActionError(null);
 
+    const verifyStartedAt = performance.now();
     try {
       const chainResult = await verifyPreprodTxConfirmation(anchor.cardanoTxHash);
       await updateReportAnchorVerification({
@@ -376,6 +394,8 @@ export function ReportsPage({
       });
       await loadReportContext();
       if (chainResult.status === 'confirmed') {
+        const verifyMs = Math.round(performance.now() - verifyStartedAt);
+        setPublicationTimings((prev) => ({ ...prev, verifyMs }));
         onAnchorVerified?.();
       }
     } catch (err) {
@@ -388,6 +408,73 @@ export function ReportsPage({
       setVerifyingAnchorId(null);
     }
   };
+
+  // Bounded background verification for any submitted anchors; automatically resumes on reload/reopen
+  const pendingSubmittedKey = (context?.existingAnchors ?? [])
+    .filter((a) => a.confirmationStatus === 'submitted' && Boolean(a.cardanoTxHash))
+    .map((a) => a.id)
+    .join(',');
+
+  useEffect(() => {
+    if (!isAuthenticated || !isLiveDb || !context?.existingAnchors.length) {
+      return;
+    }
+    const pending = findPendingSubmittedAnchors(context.existingAnchors);
+    if (pending.length === 0) {
+      return;
+    }
+
+    let cancelled = false;
+    let attempt = 0;
+    const maxAttempts = 12; // Bounded (~3 minutes at 15s intervals)
+    let timerId: number | undefined;
+
+    const pollPending = async () => {
+      if (cancelled || attempt >= maxAttempts) return;
+      attempt += 1;
+      for (const anchor of pending) {
+        if (cancelled || !anchor.cardanoTxHash) return;
+        try {
+          const startedAt = performance.now();
+          const chainResult = await verifyPreprodTxConfirmation(anchor.cardanoTxHash);
+          if (cancelled) return;
+          if (chainResult.status === 'confirmed') {
+            await updateReportAnchorVerification({
+              anchorId: anchor.id,
+              confirmationStatus: chainResult.status,
+              confirmations: chainResult.confirmations,
+              blockHash: chainResult.blockHash,
+              blockHeight: chainResult.blockHeight,
+              blockTimeUnix: chainResult.blockTimeUnix,
+            });
+            setPublicationTimings((prev) => ({
+              ...prev,
+              verifyMs: Math.round(performance.now() - startedAt),
+            }));
+            setStatusNotice(
+              `Report v${anchor.reportVersion} independently confirmed on Cardano Preprod (${chainResult.confirmations} confirmation(s)).`,
+            );
+            await loadReportContext();
+            onAnchorVerified?.();
+            return;
+          }
+        } catch {
+          // Keep status as submitted and retry within bounded window
+        }
+      }
+      if (!cancelled && attempt < maxAttempts) {
+        timerId = window.setTimeout(pollPending, 15000);
+      }
+    };
+
+    timerId = window.setTimeout(pollPending, 5000);
+    return () => {
+      cancelled = true;
+      if (timerId !== undefined) {
+        window.clearTimeout(timerId);
+      }
+    };
+  }, [isAuthenticated, isLiveDb, pendingSubmittedKey]);
 
   const handleCopyHash = async () => {
     if (!prepared?.reportHash) return;
@@ -687,8 +774,17 @@ export function ReportsPage({
               )}
 
               {statusNotice && !actionError && (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700 leading-relaxed">
-                  {statusNotice}
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700 leading-relaxed space-y-1">
+                  <p>{statusNotice}</p>
+                  {publicationTimings && (
+                    <p className="font-mono text-[11px] text-slate-500">
+                      Timings —{' '}
+                      {publicationTimings.buildMs !== undefined ? `Build: ${(publicationTimings.buildMs / 1000).toFixed(1)}s` : ''}
+                      {publicationTimings.signAndSubmitMs !== undefined ? ` · Sign & Submit: ${(publicationTimings.signAndSubmitMs / 1000).toFixed(1)}s` : ''}
+                      {publicationTimings.attachMs !== undefined ? ` · Persist Ref: ${publicationTimings.attachMs}ms` : ''}
+                      {publicationTimings.verifyMs !== undefined ? ` · Independent Verify: ${(publicationTimings.verifyMs / 1000).toFixed(1)}s` : ''}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -883,10 +979,11 @@ export function ReportsPage({
                                       : 'bg-amber-50 text-amber-800 border-amber-200'
                               }`}
                             >
-                              {anchor.confirmationStatus}
                               {anchor.confirmationStatus === 'confirmed'
-                                ? ` · ${anchor.confirmations} confirmation(s)`
-                                : ''}
+                                ? `Confirmed · ${anchor.confirmations} confirmation(s)`
+                                : anchor.confirmationStatus === 'submitted'
+                                  ? 'Submitted – Awaiting Blockchain Confirmation'
+                                  : anchor.confirmationStatus}
                             </span>
                           </div>
 

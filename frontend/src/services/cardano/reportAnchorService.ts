@@ -322,3 +322,24 @@ export async function verifyPublicReportAnchor(
     chainResult: data,
   });
 }
+
+/**
+ * Returns all report anchors that have been submitted to Cardano Preprod and are
+ * still awaiting independent Koios confirmation. Used to resume verification
+ * across page reloads or reopening the Reports view.
+ */
+export function findPendingSubmittedAnchors(
+  anchors: readonly ReportAnchorRecord[],
+): ReportAnchorRecord[] {
+  return anchors.filter(
+    (a) => a.confirmationStatus === 'submitted' && Boolean(a.cardanoTxHash),
+  );
+}
+
+/**
+ * Returns true if an anchor prevents duplicate submission for the same report hash
+ * (reserved, submitted, or independently confirmed — never cancelled).
+ */
+export function isActiveReportAnchor(anchor: ReportAnchorRecord): boolean {
+  return anchor.confirmationStatus !== 'cancelled';
+}
