@@ -63,5 +63,6 @@ test('modal form initialization effects do not reset on parent re-renders or bac
 test('RecordDistributionModal preserves once-per-open initialization guard', () => {
   const src = readComponent('RecordDistributionModal.tsx');
   assert.ok(src.includes('wasOpenRef'));
-  assert.ok(src.includes('if (wasOpenRef.current) return;'));
+  assert.ok(src.includes('if (!wasOpenRef.current)'));
+  assert.ok(src.includes('window.confirm('));
 });

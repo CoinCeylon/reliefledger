@@ -431,3 +431,52 @@ export async function fulfillClaimDistribution(input: {
   }
   return { ok: true, distributionId: row.distribution_id, error: null };
 }
+
+/**
+ * Resolves the authoritative target campaign for a distribution or claim-linked aid handoff.
+ * When a claim commitment is selected, the target campaign MUST come exclusively from the
+ * claim's own `campaignId` and never fall back to `campaigns[0]` or a caller default.
+ */
+export function resolveDistributionTargetCampaign(
+  campaigns: ReadonlyArray<{ id: string }>,
+  activeCommitment: Pick<BeneficiaryCommitment, 'campaignId'> | null,
+  selectedCampaignId: string,
+): {
+  effectiveCampaignId: string;
+  isClaimBound: boolean;
+  error: string | null;
+} {
+  if (activeCommitment) {
+    const boundId = activeCommitment.campaignId?.trim() || '';
+    if (!boundId) {
+      return {
+        effectiveCampaignId: '',
+        isClaimBound: false,
+        error: 'Claim record is not bound to a campaign.',
+      };
+    }
+    const exists = campaigns.some((c) => c.id === boundId);
+    if (!exists) {
+      return {
+        effectiveCampaignId: boundId,
+        isClaimBound: false,
+        error: 'The campaign bound to this claim is not available in your workspace.',
+      };
+    }
+    return {
+      effectiveCampaignId: boundId,
+      isClaimBound: true,
+      error: null,
+    };
+  }
+
+  const fallbackId =
+    selectedCampaignId && campaigns.some((c) => c.id === selectedCampaignId)
+      ? selectedCampaignId
+      : campaigns[0]?.id || '';
+  return {
+    effectiveCampaignId: fallbackId,
+    isClaimBound: true,
+    error: null,
+  };
+}

@@ -568,7 +568,9 @@ export function BeneficiariesPage({
         {filteredCommitments.length > 0 && (
           <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
             {filteredCommitments.map((row) => {
-              const campaignName = campaigns.find((c) => c.id === row.campaignId)?.name || 'Campaign';
+              const campaignName = row.campaignId
+                ? campaigns.find((c) => c.id === row.campaignId)?.name || 'Unknown campaign'
+                : 'Unbound legacy claim';
               const pres = getStatusPresentation(row);
               return (
                 <li key={row.id} className="p-3.5 space-y-2 text-xs">
@@ -590,14 +592,25 @@ export function BeneficiariesPage({
                           {pres.fulfillmentLabel}
                         </span>
                       )}
-                      {row.claimStatus === 'claimed' && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenRecordDistribution(row.campaignId || undefined, row)}
-                          className="rounded-lg bg-[#0B3B2E] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#082C22]"
+                      {row.claimStatus === 'claimed' &&
+                        Boolean(row.campaignId) &&
+                        row.contractVersion === 'v2' &&
+                        Boolean(row.claimTxId) && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenRecordDistribution(row.campaignId || undefined, row)}
+                            className="rounded-lg bg-[#0B3B2E] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#082C22]"
+                          >
+                            Record aid handoff
+                          </button>
+                        )}
+                      {row.claimStatus === 'claimed' && !row.campaignId && (
+                        <span
+                          title="Historical claim is not bound to a campaign and cannot be fulfilled"
+                          className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800"
                         >
-                          Record aid handoff
-                        </button>
+                          Unbound claim
+                        </span>
                       )}
                     </div>
                   </div>

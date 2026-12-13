@@ -5,6 +5,7 @@ import type { Campaign } from '../types/disasterFund';
 import {
   fetchBeneficiaryCommitments,
   fulfillClaimDistribution,
+  resolveDistributionTargetCampaign,
   type BeneficiaryCommitment,
 } from '../services/midnight/midnightClaimCodeService';
 
@@ -36,7 +37,9 @@ export function RecordDistributionModal({
 }: RecordDistributionModalProps) {
   const isLockedToClaim = Boolean(fulfillCommitment?.id);
   const [campaignId, setCampaignId] = useState(
-    fulfillCommitment?.campaignId || defaultCampaignId || campaigns[0]?.id || '',
+    fulfillCommitment
+      ? fulfillCommitment.campaignId || ''
+      : defaultCampaignId || campaigns[0]?.id || '',
   );
   const [selectedCommitmentId, setSelectedCommitmentId] = useState<string>(
     fulfillCommitment?.id || '',
@@ -53,30 +56,51 @@ export function RecordDistributionModal({
   const descRef = useRef<HTMLInputElement>(null);
   const wasOpenRef = useRef(false);
 
+  const isDirty =
+    description.trim() !== '' || quantity.trim() !== '' || isPublicEvidence;
+  const requestCloseRef = useRef<() => void>(() => {});
+  requestCloseRef.current = () => {
+    if (loading) return;
+    if (isDirty && typeof window !== 'undefined') {
+      if (!window.confirm('You have unsaved aid distribution details. Discard changes?')) {
+        return;
+      }
+    }
+    onClose();
+  };
+
   useEffect(() => {
     if (!isOpen) {
       wasOpenRef.current = false;
       return;
     }
-    if (wasOpenRef.current) return;
-    wasOpenRef.current = true;
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
 
-    const preferredId =
-      fulfillCommitment?.campaignId ||
-      (defaultCampaignId && campaigns.find((c) => c.id === defaultCampaignId)?.id) ||
-      campaigns[0]?.id ||
-      '';
+      const preferredId = fulfillCommitment
+        ? fulfillCommitment.campaignId || ''
+        : (defaultCampaignId && campaigns.find((c) => c.id === defaultCampaignId)?.id) ||
+          campaigns[0]?.id ||
+          '';
 
-    setCampaignId(preferredId);
-    setSelectedCommitmentId(fulfillCommitment?.id || '');
-    setDescription('');
-    setQuantity('');
-    setDistributionDate(new Date().toISOString().split('T')[0]);
-    setEvidenceRef(`DIST-BATCH-${Math.floor(Math.random() * 90000 + 10000)}`);
-    setIsPublicEvidence(false);
-    setErrorMessage(null);
-    setTimeout(() => descRef.current?.focus(), 50);
-  }, [isOpen, campaigns, defaultCampaignId, fulfillCommitment]);
+      setCampaignId(preferredId);
+      setSelectedCommitmentId(fulfillCommitment?.id || '');
+      setDescription('');
+      setQuantity('');
+      setDistributionDate(new Date().toISOString().split('T')[0]);
+      setEvidenceRef(`DIST-BATCH-${Math.floor(Math.random() * 90000 + 10000)}`);
+      setIsPublicEvidence(false);
+      setErrorMessage(null);
+      setTimeout(() => descRef.current?.focus(), 50);
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') requestCloseRef.current();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen || isLockedToClaim || !campaignId) {
@@ -98,18 +122,26 @@ export function RecordDistributionModal({
 
   if (!isOpen) return null;
 
-  const effectiveCampaignId =
-    fulfillCommitment?.campaignId || campaignId || campaigns[0]?.id || '';
-  const selectedCampaign = campaigns.find((c) => c.id === effectiveCampaignId);
   const activeCommitment =
     fulfillCommitment ||
     availableClaims.find((c) => c.id === selectedCommitmentId) ||
     null;
+  const targetResolution = resolveDistributionTargetCampaign(
+    campaigns,
+    activeCommitment,
+    campaignId,
+  );
+  const effectiveCampaignId = targetResolution.effectiveCampaignId;
+  const selectedCampaign = campaigns.find((c) => c.id === effectiveCampaignId);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
+    if (activeCommitment && !targetResolution.isClaimBound) {
+      setErrorMessage(targetResolution.error || 'Claim record is not bound to a campaign.');
+      return;
+    }
     if (!effectiveCampaignId) {
       setErrorMessage('Please select a target campaign.');
       return;
@@ -173,7 +205,7 @@ export function RecordDistributionModal({
     >
       <div
         className="fixed inset-0 bg-slate-950/35 backdrop-blur-[2px] transition-opacity"
-        onClick={onClose}
+        onClick={() => requestCloseRef.current()}
         aria-hidden="true"
       />
 
@@ -197,7 +229,7 @@ export function RecordDistributionModal({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => requestCloseRef.current()}
             aria-label="Close modal"
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
           >
@@ -247,6 +279,13 @@ export function RecordDistributionModal({
                 }}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-[#0B3B2E] focus:outline-none focus:ring-2 focus:ring-[#0B3B2E]/20 disabled:bg-slate-100 disabled:text-slate-600"
               >
+                {activeCommitment && !targetResolution.isClaimBound && (
+                  <option value="">
+                    {activeCommitment.campaignId
+                      ? 'Bound campaign unavailable in workspace'
+                      : 'Unbound claim — no campaign associated'}
+                  </option>
+                )}
                 {campaigns.map((camp) => (
                   <option key={camp.id} value={camp.id}>
                     {camp.name} ({camp.location})
@@ -256,7 +295,11 @@ export function RecordDistributionModal({
               {isLockedToClaim && (
                 <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-500">
                   <Lock className="h-3 w-3" aria-hidden={true} />
-                  <span>Campaign locked to the selected claim ({selectedCampaign?.name}).</span>
+                  <span>
+                    {targetResolution.isClaimBound && selectedCampaign
+                      ? `Campaign locked to the selected claim (${selectedCampaign.name}).`
+                      : targetResolution.error || 'Claim record is not bound to a campaign.'}
+                  </span>
                 </p>
               )}
             </div>
@@ -364,14 +407,14 @@ export function RecordDistributionModal({
           <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => requestCloseRef.current()}
               className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || Boolean(activeCommitment && !targetResolution.isClaimBound)}
               className="inline-flex items-center justify-center rounded-lg bg-[#0B3B2E] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#082C22] disabled:opacity-60 transition-colors"
             >
               {loading
