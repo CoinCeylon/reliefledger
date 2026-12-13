@@ -84,7 +84,7 @@ function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown
     let data = '';
     req.on('data', (chunk) => {
       data += chunk;
-      if (data.length > 10_000) {
+      if (data.length > 256_000) {
         reject(new HttpError(413, 'Request body too large.'));
         req.destroy();
       }
