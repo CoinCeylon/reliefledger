@@ -7,14 +7,25 @@ import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 export const MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS =
   '1bbdd86094c773238a46d95b00449eb9a06bc8ed906c39499d7d8ca0fde1e257';
 
-/**
- * Independent DisasterFund Protocol B v2 campaign-bound commitment contract address.
- * Configured via `VITE_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS` once deployed to Midnight Preview.
- */
-export const MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS = (
+export const DEFAULT_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS =
+  '4c33e685470e373634b05a0e4d82af642e1c4cf01444c7abdc671b096ebf8b37';
+
+const HEX64_RE = /^[0-9a-f]{64}$/i;
+const ENV_V2_CONTRACT_RAW = (
   ((import.meta as { env?: Record<string, string | undefined> }).env
     ?.VITE_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS as string | undefined) || ''
 ).trim();
+
+/**
+ * Independent DisasterFund Protocol B v2 campaign-bound commitment contract address.
+ * Defaults to the verified Preview deployment (`4c33e685...`) so fresh builds verify v2
+ * transactions without requiring an undocumented env var. Rejects malformed overrides.
+ */
+export const MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS = ENV_V2_CONTRACT_RAW
+  ? HEX64_RE.test(ENV_V2_CONTRACT_RAW)
+    ? ENV_V2_CONTRACT_RAW.toLowerCase()
+    : ''
+  : DEFAULT_MIDNIGHT_CLAIM_CODE_V2_CONTRACT_ADDRESS;
 
 const MIDNIGHT_API_URL = (
   ((import.meta as { env?: Record<string, string | undefined> }).env
@@ -374,4 +385,49 @@ export async function linkClaimToDistribution(
       error: 'Could not reach the Midnight service to link this distribution.',
     };
   }
+}
+
+/**
+ * Atomically records a physical aid distribution and marks the confirmed
+ * beneficiary claim as fulfilled in a single database transaction.
+ */
+export async function fulfillClaimDistribution(input: {
+  commitmentId: string;
+  description: string;
+  quantity: number;
+  distributionDate: string;
+  evidenceReference?: string;
+  isPublicEvidence?: boolean;
+}): Promise<{ ok: boolean; distributionId: string | null; error: string | null }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return {
+      ok: false,
+      distributionId: null,
+      error: 'Sign in to an organization workspace to record claim handoffs.',
+    };
+  }
+  const { data, error } = await supabase.rpc('fulfill_claim_distribution', {
+    p_commitment_id: input.commitmentId,
+    p_description: input.description.trim(),
+    p_quantity: input.quantity,
+    p_distribution_date: input.distributionDate,
+    p_evidence_reference: input.evidenceReference?.trim() || null,
+    p_is_public_evidence: Boolean(input.isPublicEvidence),
+  });
+  if (error) {
+    return {
+      ok: false,
+      distributionId: null,
+      error: error.message || 'Unable to record aid handoff.',
+    };
+  }
+  const row = (data ?? {}) as { ok?: boolean; distribution_id?: string };
+  if (!row.ok || !row.distribution_id) {
+    return {
+      ok: false,
+      distributionId: null,
+      error: 'Aid handoff transaction did not return a distribution record.',
+    };
+  }
+  return { ok: true, distributionId: row.distribution_id, error: null };
 }

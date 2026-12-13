@@ -1,9 +1,6 @@
 export const DEFAULT_MIDNIGHT_PREVIEW_CONTRACT_ADDRESS =
   'b208cc658da70df6ab5fb8db536e9964cf99d604902f7b11a6569b22c2daf7d2';
 
-export const DEFAULT_MIDNIGHT_ORGANIZER_SECRET_SEED =
-  'synthetic-ngo-organizer-secret-01';
-
 const PENDING_POLICY_STORAGE_KEY = 'df_midnight_pending_policies_v1';
 const PENDING_CLAIM_STORAGE_KEY = 'df_midnight_pending_claims_v1';
 

@@ -105,7 +105,7 @@ export function MidnightWalletConnect() {
       );
       const res = await deployEligibilityContractToPreview({
         connectedApi,
-        organizerSecretSeed: 'synthetic-ngo-organizer-secret-01',
+        organizerSecretSeed: '',
         onProgress: (step) => setDeployProgress(step),
       });
       setDeployment(res);
@@ -134,7 +134,7 @@ export function MidnightWalletConnect() {
         policyLabel: policyLabel.trim(),
         approvedZoneLabel: approvedZoneLabel.trim(),
         maxTier: 2,
-        organizerSecretSeed: 'synthetic-ngo-organizer-secret-01',
+        organizerSecretSeed: '',
       });
       setPolicyTxId(res.txId);
     } catch (err) {

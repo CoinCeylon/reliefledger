@@ -129,34 +129,37 @@ Verify Midnight transactions directly against the public Midnight Preview GraphQ
 
 ## Clean-Machine Setup Instructions
 
-Judges **do not** need our private wallet seed or organizer secret to inspect the codebase, run tests, or verify public blockchain records.
+Judges **do not** need our private wallet seed or organizer secret to inspect the codebase, explore the UI, run automated tests, or verify public blockchain records. Note that cloning the repository alone does **not** automatically provide a live Midnight backend—live claim issuance/redemption requires running the Docker proof server and `midnight/src/service/server-v2.ts` (Path C).
 
-### Mode A: Read-Only Public Demonstration & Automated Checks (No Wallets or Docker Required)
+### Path A: Quick Frontend / Demo Exploration (No Supabase, Wallets, or Docker Required)
 1. **Prerequisites:** Node.js `>= 22.0.0`, npm, Git.
-2. **Clone the submission branch:**
+2. **Clone `main` and start the frontend:**
    ```bash
-   git clone -b thivi https://github.com/CoinCeylon/reliefledger.git
-   cd reliefledger
+   git clone https://github.com/CoinCeylon/reliefledger.git
+   cd reliefledger/frontend
+   npm ci
+   npm run dev -- --port 3000
    ```
-3. **Install & test compiled Midnight Protocol A prototype:**
+3. Open `http://localhost:3000/dashboard` and click **Open Fictional Demo Sandbox** to explore NGO operations with consistent demo figures, or configure `frontend/.env.local` (Path C) to connect to Supabase.
+
+### Path B: Automated Technical Verification (All 66 Tests + TypeScript + Build)
+1. **Compiled Midnight Protocol A prototype (`8/8` tests):**
    ```bash
    cd prototypes/midnight-eligibility
-   npm install
+   npm ci
    npm run typecheck && npm test
    ```
-4. **Install & test Midnight Protocol B v2 circuits and backend handler:**
+2. **Midnight Protocol B v2 compiled circuits & backend handler (`8/8` tests):**
    ```bash
    cd ../../midnight
    npm install --legacy-peer-deps
    npx vitest run src/test/eligibility-v2.test.ts src/test/server-v2.test.ts
    ```
-5. **Install, lint, test, and build the React/Vite frontend:**
+3. **Frontend TypeScript check, unit tests (`50/50`), and production build:**
    ```bash
    cd ../frontend
-   npm install
-   npm run lint
-   npm test
-   npm run build
+   npm ci
+   npm run lint && npm test && npm run build
    ```
 
 ### Mode B: Local Application Development (With Your Own Supabase Project)

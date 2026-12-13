@@ -235,4 +235,75 @@ describe('Midnight v2 HTTP service handler', () => {
     );
     expect(res2.status).toBe(409);
   });
+
+  it('enforces bounded rate limiting, ignores spoofed X-Forwarded-For by default, rejects PII labels, and rejects unclaimed fulfillment', async () => {
+    // 1. PII label rejection
+    const { handler } = makeDeps({ rateLimitMax: 2, authRateLimitMax: 2 });
+    const piiRes = mockRes();
+    await handler(
+      mockReq(
+        'POST',
+        '/register',
+        { campaignId: CAMPAIGN_A, label: 'alice@example.com' },
+        { authorization: 'Bearer jwt' },
+      ),
+      piiRes.res,
+    );
+    expect(piiRes.status).toBe(400);
+
+    // 2. Rate limiting on /claim & ignoring spoofed X-Forwarded-For when trustProxy is false
+    for (let i = 0; i < 2; i += 1) {
+      const r = mockRes();
+      await handler(
+        mockReq(
+          'POST',
+          '/claim',
+          { campaignId: CAMPAIGN_A, claimCode: 'bad' },
+          { 'x-forwarded-for': `1.2.3.${i}` },
+        ),
+        r.res,
+      );
+      expect(r.status).toBe(400);
+    }
+    const throttled = mockRes();
+    await handler(
+      mockReq(
+        'POST',
+        '/claim',
+        { campaignId: CAMPAIGN_A, claimCode: 'bad' },
+        { 'x-forwarded-for': '9.9.9.9' },
+      ),
+      throttled.res,
+    );
+    expect(throttled.status).toBe(429);
+
+    // 3. Unclaimed credential rejected on /distributions/from-claim
+    const { handler: unclaimedHandler } = makeDeps({
+      rest: {
+        serviceGetCampaign: vi.fn().mockResolvedValue({ id: CAMPAIGN_A, organization_id: ORG_ID, is_published: true }),
+        userIsOrgMember: vi.fn().mockResolvedValue(true),
+        serviceInsert: vi.fn(),
+        servicePatch: vi.fn(),
+        getCommitmentById: vi.fn().mockResolvedValue({
+          id: '33333333-4444-4555-8666-777777777777',
+          campaign_id: CAMPAIGN_A,
+          organization_id: ORG_ID,
+          claim_status: 'unclaimed',
+          distribution_id: null,
+          contract_version: 'v2',
+        }),
+      },
+    });
+    const unclaimedRes = mockRes();
+    await unclaimedHandler(
+      mockReq(
+        'POST',
+        '/distributions/from-claim',
+        { commitmentId: '33333333-4444-4555-8666-777777777777', distributionId: '99999999-8888-4777-8666-555555555555' },
+        { authorization: 'Bearer jwt' },
+      ),
+      unclaimedRes.res,
+    );
+    expect(unclaimedRes.status).toBe(409);
+  });
 });

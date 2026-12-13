@@ -524,8 +524,18 @@ export function PortalCampaignDetailPage({
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                           <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-900 border border-emerald-200">
-                            {onChainCount} Indexer Confirmed
+                            {campaign.verifiedClaimCount ?? 0} Confirmed Private Claims
                           </span>
+                          {(campaign.fulfilledClaimCount ?? 0) > 0 && (
+                            <span className="rounded-full bg-teal-50 px-2.5 py-0.5 font-semibold text-teal-900 border border-teal-200">
+                              {campaign.fulfilledClaimCount} Fulfilled Handoffs
+                            </span>
+                          )}
+                          {onChainCount > 0 && (
+                            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-800 border border-slate-200">
+                              {onChainCount} Historical Verified
+                            </span>
+                          )}
                           {localOnlyCount > 0 && (
                             <span className="rounded-full bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-900 border border-amber-200">
                               {localOnlyCount} Local Proof Only

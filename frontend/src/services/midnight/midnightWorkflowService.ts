@@ -8,7 +8,6 @@ import {
   buildCampaignPolicyLabel,
   clearPendingClaimReconciliation,
   clearPendingPolicyReconciliation,
-  DEFAULT_MIDNIGHT_ORGANIZER_SECRET_SEED,
   DEFAULT_MIDNIGHT_PREVIEW_CONTRACT_ADDRESS,
   savePendingClaimReconciliation,
   savePendingPolicyReconciliation,
@@ -161,7 +160,7 @@ export async function runLiveMidnightClaimWorkflow(params: {
       syntheticBeneficiaryId: params.syntheticBeneficiaryId.trim(),
       syntheticZoneLabel: params.syntheticZoneCode.trim(),
       tier: params.eligibilityTier,
-      organizerSecretSeed: DEFAULT_MIDNIGHT_ORGANIZER_SECRET_SEED,
+      organizerSecretSeed: (params as { organizerSecretSeed?: string }).organizerSecretSeed || '',
     });
   } catch (err) {
     throw new Error(formatMidnightWalletError(err));
@@ -286,7 +285,7 @@ export async function runCampaignPolicyRegistrationWorkflow(params: {
       policyLabel,
       approvedZoneLabel: params.approvedZoneLabel.trim(),
       maxTier: params.maxTier,
-      organizerSecretSeed: DEFAULT_MIDNIGHT_ORGANIZER_SECRET_SEED,
+      organizerSecretSeed: (params as { organizerSecretSeed?: string }).organizerSecretSeed || '',
     });
   } catch (err) {
     throw new Error(formatMidnightWalletError(err));
