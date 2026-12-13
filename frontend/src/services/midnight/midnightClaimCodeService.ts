@@ -1,0 +1,307 @@
+import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+
+/**
+ * Teammate's deployed Midnight Preview Merkle-tree commitment contract (`registerBeneficiary` / `claimAid`).
+ * Kept strictly separate from DisasterFund's policy/zone/tier contract (`b208cc65...`).
+ */
+export const MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS =
+  '1bbdd86094c773238a46d95b00449eb9a06bc8ed906c39499d7d8ca0fde1e257';
+
+const MIDNIGHT_API_URL = (
+  ((import.meta as { env?: Record<string, string | undefined> }).env
+    ?.VITE_MIDNIGHT_API_URL as string | undefined) || 'http://localhost:8788'
+).replace(/\/+$/, '');
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface MidnightClaimContractStats {
+  network: string;
+  contractAddress: string;
+  registered: number;
+  claims: number;
+  checkedAt: string;
+}
+
+export interface BeneficiaryCommitment {
+  id: string;
+  organizationId: string;
+  campaignId: string | null;
+  commitment: string;
+  label: string | null;
+  status: 'pending' | 'registered' | 'failed';
+  txId: string | null;
+  createdAt: string;
+}
+
+export interface RegisteredBeneficiary {
+  id: string;
+  /** Shown to NGO staff once for private handoff. Never persisted in plaintext. */
+  claimCode: string;
+  txId: string;
+}
+
+export type PublicClaimStage =
+  | 'idle'
+  | 'checking-input'
+  | 'submitting-request'
+  | 'confirmed'
+  | 'already-claimed'
+  | 'invalid-credential'
+  | 'network-unavailable';
+
+export function validateClaimCodeInput(
+  campaignId: string,
+  claimCode: string,
+): { valid: boolean; error: string | null; cleanHex: string } {
+  if (!UUID_RE.test(campaignId.trim())) {
+    return { valid: false, error: 'Select or enter a valid campaign ID.', cleanHex: '' };
+  }
+  const cleanHex = claimCode.replace(/[^0-9a-fA-F]/g, '').toLowerCase();
+  if (cleanHex.length !== 64) {
+    return {
+      valid: false,
+      error: 'The claim code must contain 64 hexadecimal characters (dashes allowed).',
+      cleanHex,
+    };
+  }
+  return { valid: true, error: null, cleanHex };
+}
+
+export function classifyClaimAidError(
+  status: number,
+  message: string,
+): { stage: PublicClaimStage; userMessage: string } {
+  const lower = message.toLowerCase();
+  if (status === 409 || /already|nullifier|spent|claimed/.test(lower)) {
+    return {
+      stage: 'already-claimed',
+      userMessage: 'This claim code has already been used for this campaign.',
+    };
+  }
+  if (status === 403 || /not registered|not eligible|merkle|path|invalid/.test(lower)) {
+    return {
+      stage: 'invalid-credential',
+      userMessage: 'This claim code is not registered or is invalid for aid claims.',
+    };
+  }
+  if (status === 429) {
+    return {
+      stage: 'network-unavailable',
+      userMessage: 'Too many verification attempts. Please wait a minute and try again.',
+    };
+  }
+  if (status === 0 || status >= 500 || /fetch|network|reach|timeout|econnrefused/.test(lower)) {
+    return {
+      stage: 'network-unavailable',
+      userMessage:
+        'Midnight claim service is currently unavailable. Please verify your connection or try again later.',
+    };
+  }
+  return {
+    stage: 'invalid-credential',
+    userMessage: message || 'Unable to verify claim code.',
+  };
+}
+
+/**
+ * Staff only: registers one anonymous beneficiary commitment on Midnight Preview (`1bbdd860...`)
+ * and returns a one-time claim code for private handoff.
+ */
+export async function registerAnonymousBeneficiary(
+  campaignId: string,
+  label?: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ data: RegisteredBeneficiary | null; error: string | null }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { data: null, error: 'Sign in to an organization workspace to register beneficiaries.' };
+  }
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token) {
+      return { data: null, error: 'Please sign in to register beneficiaries.' };
+    }
+
+    const response = await fetchFn(`${MIDNIGHT_API_URL}/register`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ campaignId, label: label?.trim() || undefined }),
+    });
+    const body = (await response.json().catch(() => ({}))) as {
+      id?: string;
+      claimCode?: string;
+      txId?: string;
+      error?: string;
+    };
+    if (!response.ok || !body.claimCode) {
+      return {
+        data: null,
+        error: body.error || `Registration could not be completed (${response.status}).`,
+      };
+    }
+    return {
+      data: {
+        id: String(body.id || ''),
+        claimCode: body.claimCode,
+        txId: String(body.txId || ''),
+      },
+      error: null,
+    };
+  } catch {
+    return {
+      data: null,
+      error:
+        'Could not reach the Midnight beneficiary service. Ensure the local/configured Midnight service is running.',
+    };
+  }
+}
+
+/**
+ * Public (no login, no wallet): submits a one-time claim code to the Midnight Preview
+ * commitment contract (`1bbdd860...`) for zero-knowledge eligibility & nullifier verification.
+ */
+export async function submitPublicClaimCode(
+  campaignId: string,
+  claimCode: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<{
+  ok: boolean;
+  stage: PublicClaimStage;
+  txId: string | null;
+  message: string;
+}> {
+  const check = validateClaimCodeInput(campaignId, claimCode);
+  if (!check.valid) {
+    return {
+      ok: false,
+      stage: 'invalid-credential',
+      txId: null,
+      message: check.error || 'Invalid claim code.',
+    };
+  }
+
+  try {
+    const response = await fetchFn(`${MIDNIGHT_API_URL}/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ campaignId: campaignId.trim(), claimCode: claimCode.trim() }),
+    });
+    const body = (await response.json().catch(() => ({}))) as {
+      txId?: string;
+      message?: string;
+      error?: string;
+    };
+    if (!response.ok) {
+      const classified = classifyClaimAidError(response.status, body.error || '');
+      return {
+        ok: false,
+        stage: classified.stage,
+        txId: null,
+        message: classified.userMessage,
+      };
+    }
+
+    return {
+      ok: true,
+      stage: 'confirmed',
+      txId: body.txId || null,
+      message:
+        body.message ||
+        'Eligibility verified privately on Midnight. This confirms first-time claim eligibility, not physical delivery.',
+    };
+  } catch (err) {
+    const classified = classifyClaimAidError(
+      0,
+      err instanceof Error ? err.message : 'Network error',
+    );
+    return {
+      ok: false,
+      stage: classified.stage,
+      txId: null,
+      message: classified.userMessage,
+    };
+  }
+}
+
+/**
+ * Public: reads contract-wide anonymous registration and claim counters from `1bbdd860...`.
+ * Note: these counters are contract-global across campaigns, not per-campaign.
+ */
+export async function fetchMidnightClaimContractStats(
+  fetchFn: typeof fetch = fetch,
+): Promise<{ data: MidnightClaimContractStats | null; error: string | null }> {
+  try {
+    const response = await fetchFn(`${MIDNIGHT_API_URL}/stats`);
+    const body = (await response.json().catch(() => ({}))) as Partial<MidnightClaimContractStats> & {
+      error?: string;
+    };
+    if (!response.ok || typeof body.registered !== 'number') {
+      return {
+        data: null,
+        error: body.error || `Midnight claim stats unavailable (${response.status}).`,
+      };
+    }
+    return {
+      data: {
+        network: String(body.network || 'preview'),
+        contractAddress: String(body.contractAddress || MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS),
+        registered: body.registered,
+        claims: Number(body.claims) || 0,
+        checkedAt: String(body.checkedAt || new Date().toISOString()),
+      },
+      error: null,
+    };
+  } catch {
+    return { data: null, error: 'Midnight claim service is not connected.' };
+  }
+}
+
+/**
+ * Staff: fetches anonymous beneficiary commitments for the signed-in organization (RLS-scoped).
+ * Degrades gracefully if the `beneficiary_commitments` migration has not been applied yet.
+ */
+export async function fetchBeneficiaryCommitments(
+  campaignId?: string,
+): Promise<{ data: BeneficiaryCommitment[]; error: string | null; tableMissing?: boolean }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { data: [], error: null };
+  }
+
+  let query = supabase
+    .from('beneficiary_commitments')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (campaignId && campaignId !== 'all') {
+    query = query.eq('campaign_id', campaignId);
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    const missing =
+      error.message.includes('beneficiary_commitments') &&
+      (error.message.includes('does not exist') || error.message.includes('schema cache'));
+    return {
+      data: [],
+      error: missing ? null : error.message,
+      tableMissing: missing,
+    };
+  }
+
+  return {
+    data: ((data ?? []) as any[]).map((r) => ({
+      id: r.id,
+      organizationId: r.organization_id,
+      campaignId: r.campaign_id,
+      commitment: r.commitment,
+      label: r.label,
+      status: r.status,
+      txId: r.tx_id,
+      createdAt: r.created_at,
+    })),
+    error: null,
+  };
+}

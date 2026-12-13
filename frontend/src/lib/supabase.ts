@@ -1,7 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 
-const rawUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || '';
-const rawKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || '';
+const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+const rawUrl = env?.VITE_SUPABASE_URL || '';
+const rawKey = env?.VITE_SUPABASE_ANON_KEY || '';
 
 // Clean the Supabase URL by stripping trailing /rest/v1 or trailing slashes
 export const supabaseUrl = rawUrl.replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');

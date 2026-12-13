@@ -33,6 +33,13 @@ import {
   computeBeneficiariesSummary,
   filterEligibilityClaimDistributions,
 } from './beneficiariesAnalytics';
+import {
+  classifyClaimAidError,
+  fetchMidnightClaimContractStats,
+  MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS,
+  submitPublicClaimCode,
+  validateClaimCodeInput,
+} from './midnightClaimCodeService';
 
 function makeMockRegistry(overrides?: {
   networkId?: string;
@@ -411,7 +418,7 @@ test('Milestone 7.1 independent Midnight public verification regression suite (8
   assert.equal(confirmed.entryPoint, 'claimAidPackage');
   assert.equal(confirmed.txIdentifier, fullTxId);
   assert.equal(confirmed.txHash, '0a7e90d9fdb6d8db416528765134a1ae3fd31876b2364f20c3472b2023b60186');
-  assert.match(confirmed.limitationNote, /policyId arguments are enforced by the ZK circuit/i);
+  assert.match(confirmed.limitationNote, /policyId.*enforced inside the ZK circuit/i);
 
   // 2. Successful policy registration transaction presented as an eligibility claim -> rejected
   const policyIndexer = (async () =>
@@ -620,6 +627,7 @@ test('Beneficiaries module analytics aggregates claims without headcount oversta
       blockTimestampMs: 1797103794000,
       contractAddress: 'b208cc658da70df6ab5fb8db536e9964cf99d604902f7b11a6569b22c2daf7d2',
       entryPoint: 'claimAidPackage',
+      protocolKind: 'policy-claim',
       transactionStatus: 'SUCCESS',
       summary: 'Confirmed',
       limitationNote: 'Note',
@@ -634,6 +642,7 @@ test('Beneficiaries module analytics aggregates claims without headcount oversta
       blockTimestampMs: null,
       contractAddress: null,
       entryPoint: null,
+      protocolKind: null,
       transactionStatus: null,
       summary: 'Local only',
       limitationNote: 'Note',
@@ -661,4 +670,93 @@ test('Beneficiaries module analytics aggregates claims without headcount oversta
     filterEligibilityClaimDistributions(distributions, verifications, { searchQuery: 'DIST-BATCH-1001' }).length,
     1,
   );
+});
+
+test('Public claim-code service (1bbdd860...) validates input, handles duplicate/invalid/offline states, and keeps contract separate', async () => {
+  const validCampaignId = '0bb68ad0-8798-42e4-84b8-82b303e68888';
+  const validCode = 'a1b2c3d4-'.repeat(7) + 'e5f60708';
+
+  assert.equal(MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS, '1bbdd86094c773238a46d95b00449eb9a06bc8ed906c39499d7d8ca0fde1e257');
+  assert.equal(validateClaimCodeInput('bad-id', validCode).valid, false);
+  assert.equal(validateClaimCodeInput(validCampaignId, 'short-code').valid, false);
+  assert.equal(validateClaimCodeInput(validCampaignId, validCode).valid, true);
+
+  assert.equal(classifyClaimAidError(409, 'Already claimed').stage, 'already-claimed');
+  assert.equal(classifyClaimAidError(403, 'Not registered').stage, 'invalid-credential');
+  assert.equal(classifyClaimAidError(429, 'Too many attempts').stage, 'network-unavailable');
+  assert.equal(classifyClaimAidError(0, 'Failed to fetch').stage, 'network-unavailable');
+
+  const okClaimFetch = (async () =>
+    new Response(
+      JSON.stringify({
+        ok: true,
+        txId: 'tx-claim-123',
+        message: 'Claim accepted.',
+      }),
+      { status: 201 },
+    )) as unknown as typeof fetch;
+
+  const okRes = await submitPublicClaimCode(validCampaignId, validCode, okClaimFetch);
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.stage, 'confirmed');
+  assert.equal(okRes.txId, 'tx-claim-123');
+
+  const dupClaimFetch = (async () =>
+    new Response(JSON.stringify({ error: 'Aid already claimed for this campaign.' }), { status: 409 })) as unknown as typeof fetch;
+  const dupRes = await submitPublicClaimCode(validCampaignId, validCode, dupClaimFetch);
+  assert.equal(dupRes.ok, false);
+  assert.equal(dupRes.stage, 'already-claimed');
+
+  const offlineFetch = (async () => {
+    throw new Error('ECONNREFUSED');
+  }) as unknown as typeof fetch;
+  const offRes = await submitPublicClaimCode(validCampaignId, validCode, offlineFetch);
+  assert.equal(offRes.ok, false);
+  assert.equal(offRes.stage, 'network-unavailable');
+
+  const statsRes = await fetchMidnightClaimContractStats(offlineFetch);
+  assert.equal(statsRes.data, null);
+  assert.match(statsRes.error || '', /not connected/i);
+
+  // Protocol B (1bbdd860... + claimAid) verified independently on Midnight Preview indexer
+  const claimAidTxId = 'cc'.repeat(32);
+  const protocolBIndexer = (async () =>
+    new Response(
+      JSON.stringify({
+        data: {
+          transactions: [
+            {
+              id: 205999,
+              hash: 'dd'.repeat(32),
+              identifiers: [claimAidTxId],
+              block: { height: 514001, hash: 'ee'.repeat(32), timestamp: 1797104000000 },
+              contractActions: [
+                {
+                  __typename: 'ContractCall',
+                  address: MIDNIGHT_CLAIM_CODE_CONTRACT_ADDRESS,
+                  entryPoint: 'claimAid',
+                },
+              ],
+              transactionResult: { status: 'SUCCESS' },
+            },
+          ],
+        },
+      }),
+      { status: 200 },
+    )) as unknown as typeof fetch;
+
+  const verifiedB = await verifyMidnightProofOnPreview(claimAidTxId, {
+    protocol: 'claim-code',
+    fetchFn: protocolBIndexer,
+  });
+  assert.equal(verifiedB.state, 'confirmed');
+  assert.equal(verifiedB.protocolKind, 'claim-code');
+  assert.equal(verifiedB.entryPoint, 'claimAid');
+
+  // Protocol A rejects Protocol B transactions (strict protocol isolation)
+  const crossProtocol = await verifyMidnightProofOnPreview(`mn-preview-tx-${claimAidTxId}`, {
+    protocol: 'policy-claim',
+    fetchFn: protocolBIndexer,
+  });
+  assert.equal(crossProtocol.state, 'invalid');
 });

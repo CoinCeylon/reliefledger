@@ -19,7 +19,11 @@ import type {
   ReportAnchorRecord as AnchorRecordType,
 } from '../../types/cardano';
 import { getCardanoScanPreprodTxUrl } from '../../services/cardano/txValidation';
-import { REPORT_ANCHOR_SCOPE_CAVEAT } from '../../services/cardano/reportSnapshot';
+import {
+  canonicalizeJson,
+  REPORT_ANCHOR_SCOPE_CAVEAT,
+  sha256HexFromUtf8,
+} from '../../services/cardano/reportSnapshot';
 import { verifyPublicReportAnchor } from '../../services/cardano/reportAnchorService';
 import {
   compareLiveCampaignToAnchoredSnapshot,
@@ -110,8 +114,21 @@ export function PublicReportVerificationPanel({
   const [errorsById, setErrorsById] = useState<Record<string, string>>({});
   const [expandedTechId, setExpandedTechId] = useState<string | null>(null);
   const [expandedJsonId, setExpandedJsonId] = useState<string | null>(null);
+  const [demoAnchorId, setDemoAnchorId] = useState<string | null>(null);
+  const [demoExpensesValue, setDemoExpensesValue] = useState<string>('');
+  const [demoRecomputedHash, setDemoRecomputedHash] = useState<string | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState<string>('');
   const inFlightIdsRef = useRef<Set<string>>(new Set());
+
+  const recomputeLocalDemoHash = async (anchor: AnchorRecordType, nextExpenses: number) => {
+    const cloned = structuredClone(anchor.snapshotJson);
+    cloned.financials.totalExpenses = nextExpenses;
+    cloned.financials.remainingBalance = Number(
+      (cloned.financials.fundsReceived - nextExpenses).toFixed(2),
+    );
+    const hash = await sha256HexFromUtf8(canonicalizeJson(cloned));
+    setDemoRecomputedHash(hash);
+  };
 
   const handleVerify = async (anchor: AnchorRecordType) => {
     if (!anchor.cardanoTxHash || inFlightIdsRef.current.has(anchor.id)) {
@@ -487,6 +504,29 @@ export function PublicReportVerificationPanel({
                         : 'Inspect Anchored Report Snapshot'}
                     </span>
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (demoAnchorId === anchor.id) {
+                        setDemoAnchorId(null);
+                        setDemoRecomputedHash(null);
+                      } else {
+                        setDemoAnchorId(anchor.id);
+                        const origExp = anchor.snapshotJson.financials.totalExpenses;
+                        setDemoExpensesValue(String(origExp));
+                        void recomputeLocalDemoHash(anchor, origExp);
+                      }
+                    }}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-[#0B3B2E] hover:bg-emerald-50"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden={true} />
+                    <span>
+                      {demoAnchorId === anchor.id
+                        ? 'Close Integrity Demo'
+                        : 'Test Tamper Detection (Local Copy)'}
+                    </span>
+                  </button>
                 </div>
 
                 {isTechOpen && (
@@ -564,6 +604,79 @@ export function PublicReportVerificationPanel({
                   >
                     {JSON.stringify(anchor.snapshotJson, null, 2)}
                   </pre>
+                )}
+
+                {demoAnchorId === anchor.id && (
+                  <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-[#0B1F3A]">
+                          Read-Only Financial Integrity Demo (Temporary Local Copy)
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Edit the temporary expense figure below to see how any post-publication change breaks the anchored SHA-256 fingerprint. No live database or blockchain records are altered.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const orig = anchor.snapshotJson.financials.totalExpenses;
+                          setDemoExpensesValue(String(orig));
+                          void recomputeLocalDemoHash(anchor, orig);
+                        }}
+                        className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-[#0B1F3A] hover:bg-slate-100"
+                      >
+                        Restore Original Copy
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-end gap-2">
+                      <label className="text-[11px] font-medium text-slate-700">
+                        Temporary Total Expenses (LKR)
+                        <input
+                          type="number"
+                          value={demoExpensesValue}
+                          onChange={(e) => {
+                            setDemoExpensesValue(e.target.value);
+                            const num = Number(e.target.value);
+                            if (Number.isFinite(num)) {
+                              void recomputeLocalDemoHash(anchor, num);
+                            }
+                          }}
+                          className="mt-1 block w-48 rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono text-xs text-slate-900"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const bumped = (Number(demoExpensesValue) || 0) + 10000;
+                          setDemoExpensesValue(String(bumped));
+                          void recomputeLocalDemoHash(anchor, bumped);
+                        }}
+                        className="rounded-lg bg-amber-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-amber-700"
+                      >
+                        + Simulate LKR 10,000 Tamper
+                      </button>
+                    </div>
+
+                    {demoRecomputedHash && (
+                      <div
+                        className={`rounded-lg border p-3 font-mono text-[11px] break-all space-y-1.5 ${
+                          demoRecomputedHash === anchor.reportHash
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
+                            : 'border-red-200 bg-red-50 text-red-950'
+                        }`}
+                      >
+                        <p className="font-sans font-bold">
+                          {demoRecomputedHash === anchor.reportHash
+                            ? 'MATCHES: Temporary copy matches the Cardano-anchored SHA-256 fingerprint.'
+                            : 'MISMATCH DETECTED: Recomputed fingerprint differs from the Cardano-anchored digest.'}
+                        </p>
+                        <div>Anchored Digest:   {anchor.reportHash}</div>
+                        <div>Recomputed Digest: {demoRecomputedHash}</div>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             );

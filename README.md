@@ -1,250 +1,82 @@
-# reliefledger
+# DisasterFund (ReliefLedger)
 
+**Transparency for public funds. Privacy for vulnerable people.**
 
-Step-by-Step Workflow
+DisasterFund is a humanitarian relief transparency platform built for **UniHack 2026** using **React + TypeScript + Vite**, **Supabase** (PostgreSQL + RLS + Edge Functions), **Cardano Preprod**, and **Midnight Preview**.
 
-1. Switch to the target branch. Ensure you are working on the correct local branch before pulling or making changes:bash
-```
-git switch <branch-name>
-```  
-Use code with caution.
-(If the branch does not exist locally yet, use git switch -c <branch-name> to create and switch to it).
-2. Pull the latest updates. Fetch and merge any remote changes so your local branch is up to date and avoids push rejections:bash
-```
-git pull origin <branch-name>
-``` 
-Use code with caution.
-(Tip: Using git pull --rebase origin <branch-name> keeps your commit history clean and linear.)
-3. Stage and commit your local changes. If you have modified files, add and save them to your local branch:bash
-```
-git add .
-git commit -m "Describe your changes"
-``` 
-Use code with caution.
-4. Push to the remote branch. Upload your local commits to the remote repository:bash
-```
-git push -u origin <branch-name>
-``` 
-Use code with caution.
-(The -u flag links your local branch to the remote branch, allowing you to use shorter git pull and git push commands in the future.)
+---
 
-To run the application locally:
-# 1. Navigate into the frontend folder
+## Architecture Overview
+
+```mermaid
+flowchart LR
+  NGO["NGO Operator (Dashboard)"] -->|"Campaigns, Expenses, Distributions"| SB["Supabase (Postgres + RLS)"]
+  NGO -->|"ZK Eligibility Proofs"| LACE["Lace Midnight + Local Prover (:6300)"]
+  LACE -->|"Private Witnesses Stay Local"| MN["Midnight Preview Contract (b208cc65...)"]
+  NGO -->|"Anchor Report SHA-256"| ETERN["Eternl Wallet (Cardano Preprod)"]
+  ETERN -->|"Metadata Label 100000 (df-report-v1)"| ADA["Cardano Preprod Ledger"]
+  DONOR["Public Donor Portal (/portal)"] -->|"Approved Public Data"| SB
+  DONOR -->|"Verify Report Digest"| KOIOS["Supabase Edge Function -> Koios Preprod"]
+  KOIOS --> ADA
+  DONOR -->|"Verify Eligibility Tx"| MNIDX["Midnight Preview GraphQL Indexer"]
+  MNIDX --> MN
+```
+
+### Dual-Chain Responsibilities
+1. **Cardano Preprod (Financial Report Integrity):**
+   - NGOs generate deterministic canonical JSON snapshots of approved public campaign financials (`df-report-v1`), hash them with SHA-256, and anchor the digest under CIP-10 private-use metadata label `100000`.
+   - Public donors verify report integrity through a server-side Koios Preprod proxy (`supabase/functions/cardano-public-verify`) without needing a wallet extension.
+   - **Verified Live Anchor:** `d40e53ec21147f5f3f50cf2934bf54440f375328dbe659667c72c32b4949c0fe` (Block `5517008`).
+
+2. **Midnight Preview (Privacy-Preserving Beneficiary Eligibility):**
+   - **Policy-Scoped Distribution Claims (`b208cc658da70df6ab5fb8db536e9964cf99d604902f7b11a6569b22c2daf7d2`):** NGOs prove locally (`localhost:6300` + Lace) that a synthetic beneficiary satisfies the campaign's disaster-zone and eligibility-tier policy without exposing PII (`claimAidPackage`).
+   - **Anonymous One-Time Claim Codes (`1bbdd86094c773238a46d95b00449eb9a06bc8ed906c39499d7d8ca0fde1e257`):** NGOs register anonymous commitments and issue one-time 64-hex claim codes (`registerBeneficiary`), which beneficiaries redeem publicly without logging in (`claimAid`).
+   - Both contracts use deterministic campaign-scoped nullifiers to prevent duplicate claims and are kept strictly isolated.
+   - **Verified Live Acceptance Claim (`b208cc65...`):** `003e47333e80d2d54658d69a21185f36dd8e9ecf30f5e482434fa4d109625e5871` (Block `#513827`, `Pera flooad`).
+
+---
+
+## Local Setup & Environment Configuration
+
+### Prerequisites
+- Node.js 20+
+- Docker Desktop (only required for NGO local ZK proof generation)
+- **Eternl** browser wallet (Cardano Preprod) and **Lace Midnight** browser wallet (Midnight Preview) — only required for NGO signing, **never** for public donors.
+
+### Environment Variables (`frontend/.env`)
+```env
+VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+VITE_SUPABASE_ANON_KEY=<supabase-anon-key>
+# Optional override for NGO local Midnight ZK proof server (defaults to /midnight-prover on localhost or http://127.0.0.1:6300)
+# VITE_MIDNIGHT_PROOF_SERVER_URL=http://127.0.0.1:6300
+```
+
+### Running Locally
+```bash
+# 1. Start local Midnight ZK Proof Server (for NGO proving)
+docker run -d --name disasterfund-midnight-proof-server -p 6300:6300 midnightntwrk/proof-server:9.0.2
+
+# 2. Install and run frontend
 cd frontend
-
-# 2. Install dependencies (if not already installed)
 npm install
-
-# 3. Run the development server
 npm run dev
-
-The application will be live at: http://localhost:3000
-
-Additional Useful Commands:
-# Run pure utility and calculation unit tests:
-npm test
-
-# Check TypeScript types without emitting code:
-npm run lint
-
-# Create an optimized production build:
-npm run build
-
-To run the production build:
-cd frontend
-npm run build
-npm run preview
-
-
-1. The complete DisasterFund platform
-Imagine a flood occurs in Sri Lanka. An NGO launches a campaign to provide food packages to affected families.
-
-There are three types of users.
-
-
-
-
-
-
-
-
-
-
-1. NGO / Relief Organisation
-Private dashboard
-Creates campaigns, records incoming funds, expenses and physical aid distributions.
-
-
-
-
-
-
-
-
-
-
-
-
-
-2. Public / Donors
-Public portal
-Browse campaigns, contribute funds and track how donations are used.
-
-
-
-
-
-
-
-
-
-
-
-
-
-3. Beneficiaries
-Privacy protected
-Receive assistance and prove eligibility without exposing personal information publicly.
-
-
-
-2. How the actual system works
-Let's use one example.
-
-An NGO called Hope Relief Foundation wants to raise LKR 1,000,000 for flood victims.
-Step 1. NGO creates a campaign
-
-
-
-
-
-
-
-
-themnific.com
-
-
-The coordinator signs in to the private dashboard and creates:
-- Campaign: Flood Relief, Central Province
-- Target: LKR 1,000,000
-- Goal: 500 emergency food packages
-- Duration: 30 days
-The campaign gets a unique public page.
-
-Step 2. Public donors discover it
-
-
-
-
-
-
-
-
-blink.new
-
-
-A donor visits the public website without creating an account.
-
-They can see:
-- NGO name and campaign description.
-- Funding target and amount raised.
-- Planned use of funds.
-- Distribution progress.
-- Organisation's verification status.
-They can contribute without creating a DisasterFund account. A payment provider or supported wallet handles the actual transaction.
-
-Step 3. NGO records incoming funds
-The organisation receives donations through supported payment channels.
-
-The platform records the transaction and associates it with the campaign.
-
-During our hackathon prototype, we'll simulate the donation process rather than accept real money.
-
-Step 4. NGO records expenses
-Example:
-Expense	Amount
-Food supplies	LKR 200,000
-Transport	LKR 50,000
-Medical supplies	LKR 100,000
-Total	LKR 350,000
-
-Evidence is attached to support the expense records.
-
-Step 5. NGO records aid distribution
-The NGO records that 200 food packages were distributed.
-
-The public can see the distribution count and supporting evidence status, without seeing the recipients' names, phone numbers or addresses.
-
-Step 6. Public verifies the campaign
-The public transparency page displays the campaign's financial and distribution history.
-
-Cardano provides tamper-evident public records, while Midnight helps prove beneficiary eligibility without exposing private information.
-
-3. What are we actually building for UniHack?
-We should build three connected interfaces, not one dashboard.
-DisasterFund product architecture
-Public Transparency Portal
-
-No public account required to browse
-- Browse campaigns
-- Campaign details
-- Simulated donation flow
-- Financial transparency
-- Distribution tracking
-
-Controlled data sharing
-
-Organisation Dashboard
-
-Authenticated NGO coordinators
-- Campaign management
-- Donation records
-- Expense records
-- Distribution records
-- Reports and evidence
-
-Privacy-preserving verification
-
-Beneficiary Verification
-
-Private identity and eligibility data
-- Eligibility registration by authorised staff
-- Private verification
-- Duplicate-claim prevention
-- No public beneficiary identity exposure
-
-
-Shared infrastructure
-
-PostgreSQL + Supabase + Cardano + Midnight
-
-4. How do we handle accounts?
-Not everyone needs an account.
-User	Account required?	Permissions
-Public donor	No	Browse, contribute, view reports
-NGO coordinator	Yes	Manage organisation and campaigns
-NGO staff	Yes	Assigned operational permissions
-Beneficiary	Not necessarily	Private eligibility verification
-Public auditor	No	View public records
-
-For the prototype, we'll use Supabase Auth for NGO staff. Public campaign browsing will use a carefully designed read-only database view. Public users will not get direct access to private organisation tables.
-
-One distinction: browsing can be anonymous, but making a real payment will still require whatever verification the payment provider or bank requires.
-5. What needs to change in our development plan?
-Your frontend is already built. We do not need to throw it away.
-
-We'll expand it.
-Phase	Deliverable	Priority
-1	NGO Organisation Dashboard	Created
-2	Supabase backend, authentication and private records	Next
-3	Public Transparency Portal	Essential
-4	Cardano testnet integration	Essential
-5	Midnight privacy proof	Essential
-6	Complete demonstration and pitch	Final
-
-My recommendation: We should build Phase 2 and Phase 3 before attempting blockchain integration. Otherwise, we risk having blockchain technology without a complete product to demonstrate.
-6. One architectural decision before coding
-I recommend that DisasterFund has one main website with two separate experiences:
-- disasterfund.com/portal for the public.
-- disasterfund.com/dashboard for NGO staff.
-They share the same backend, but their permissions and information access are different.
+```
+Open `http://localhost:3000` (Public Portal: `http://localhost:3000/portal`, NGO Dashboard: `http://localhost:3000/dashboard`).
+
+### Verification & Build Commands
+```bash
+# Midnight Compact contract typecheck & tests
+cd prototypes/midnight-eligibility && npm run typecheck && npm test
+
+# Frontend TypeScript check, tests, and production build
+cd frontend && npm run lint && npm test && npm run build
+```
+
+---
+
+## Further Documentation
+- [DEMO.md](./DEMO.md) — 3-minute hackathon demo script, synthetic Sri Lankan flood-relief dataset, and offline/fallback flow.
+- [SECURITY.md](./SECURITY.md) — Threat model, RLS, privacy guarantees, and honest limitations.
+- [JUDGE_QA.md](./JUDGE_QA.md) — Technical & impact Q&A for judges.
+- [docs/unihack-2026-submission.md](./docs/unihack-2026-submission.md) — Full submission summary.
+- [docs/verification/midnight-preview-deployment.md](./docs/verification/midnight-preview-deployment.md) — Midnight Preview live transaction record.
