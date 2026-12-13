@@ -78,9 +78,37 @@
 ## 5. Temporary Supervised Hackathon Demo Tunnel (Non-Persistent)
 
 For a live supervised hackathon demo before provisioning a VPS, you may expose **only** `127.0.0.1:8788` over HTTPS using Cloudflare Quick Tunnel:
-```bash
-cloudflared tunnel --url http://127.0.0.1:8788
-```
-- **Never** tunnel port `6300` (the proof server).
-- Set `ALLOWED_ORIGINS` on `server-v2.ts` to your exact Vercel URL before starting.
-- Remember that quick-tunnel URLs are ephemeral and stop when the local machine sleeps or exits.
+
+### Startup & Shutdown Scripts (Windows PowerShell)
+
+- **Start the full stack** (proof server on `127.0.0.1:6300`, `server-v2.ts` on `127.0.0.1:8788`, and Cloudflare Quick Tunnel):
+  ```powershell
+  .\midnight\scripts\start-stack.ps1 -AllowedOrigins "https://your-vercel-app.vercel.app"
+  ```
+- **Stop the stack**:
+  ```powershell
+  .\midnight\scripts\stop-stack.ps1
+  ```
+
+### Manual Step-by-Step Commands
+
+1. **Proof server (loopback only):**
+   ```powershell
+   docker run -d --name disasterfund-midnight-proof-server --restart unless-stopped -p 127.0.0.1:6300:6300 midnightntwrk/proof-server:9.0.2
+   ```
+2. **Midnight v2 backend:**
+   ```powershell
+   cd midnight; $env:MIDNIGHT_NETWORK="preview"; $env:ALLOWED_ORIGINS="https://your-vercel-app.vercel.app"; npx vite-node src/service/server-v2.ts
+   ```
+3. **Cloudflare Quick Tunnel:**
+   ```powershell
+   cloudflared tunnel --url http://127.0.0.1:8788
+   ```
+4. **Health checks:**
+   - Proof server (local only): `Invoke-RestMethod http://127.0.0.1:6300/health`
+   - Backend (local): `Invoke-RestMethod http://127.0.0.1:8788/health`
+   - Public tunnel: `Invoke-RestMethod https://<tunnel-subdomain>.trycloudflare.com/health` and `/stats`
+5. **Recovery after machine restart & Vercel URL updates:**
+   - Run `.\midnight\scripts\start-stack.ps1` (Docker container `disasterfund-midnight-proof-server` auto-starts via `--restart unless-stopped`).
+   - Quick-tunnel URLs are ephemeral: if the `https://*.trycloudflare.com` URL changes after a restart, update `VITE_MIDNIGHT_API_URL` in **Vercel → Project → Settings → Environment Variables** and trigger a **Redeploy** so the static SPA picks up the new URL.
+- **Never** tunnel port `6300` (the proof server) and **never** commit `midnight/.env.preview`, `midnight/.runtime-logs/`, or private seeds.
