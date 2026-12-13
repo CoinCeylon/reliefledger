@@ -80,6 +80,9 @@ Cardano Preprod provides low-cost, deterministic **public financial integrity**:
 
 Midnight Preview provides **zero-knowledge privacy for vulnerable beneficiaries**:
 1. **Primary Beneficiary Workflow — Protocol B v2 (`eligibility-v2.compact`, `4c33e685...`):** NGOs register anonymous campaign-bound commitments (`registerBeneficiary`) and issue one-time claim codes. Beneficiaries redeem them publicly (`claimAid`) without a wallet; the Compact circuit verifies Merkle membership, checks campaign binding, and inserts a deterministic nullifier (`nullifierOf(secret, campaignId)`) to prevent duplicate claims while keeping all secrets private.
+   - **Hybrid Funding Modes (`server-v2.ts` + `midnight_operation_reservations`):**
+     - **Automated Backend Mode (`blockchainReady=true`):** The backend wallet funds, balances, and submits transactions automatically so NGOs and beneficiaries remain completely wallet-free.
+     - **Lace-Assisted Fallback Mode (`blockchainReady=false && provingReady=true`):** While the backend wallet's `tDUST` is synchronizing, the server still generates the ZK proof (`PreBinding` transaction) using its private `organizerSecret` (never exposed to the browser), and the user can fund and submit the transaction via **Lace Midnight Preview** (`balanceUnsealedTransaction` + `submitTransaction`). The server reconciles confirmed transactions against the Preview indexer's `raw` `ContractCall` fingerprint using durable Supabase operation reservations (`20261216000000_midnight_operation_reservations.sql`).
 2. **Advanced Policy-Scoped Workflow — Protocol A (`b208cc65...`, preserved):** Supports NGO-side local proving (`localhost:6300` + Lace Midnight wallet) of disaster-zone and eligibility-tier policies (`claimAidPackage`).
 3. **Historical Protocol B v1 (`1bbdd860...`, preserved in allowlist):** Retained strictly for independent verification of earlier testnet records; new campaigns default exclusively to Protocol B v2.
 
@@ -121,7 +124,7 @@ Verify Midnight transactions directly against the public Midnight Preview GraphQ
 2. **Synthetic beneficiary credentials:** All demonstration beneficiaries and claim codes are 100% synthetic; no real-world PII is collected.
 3. **Simulated donations:** Public portal donations are demo records; no real fiat or payment-card processing occurs.
 4. **Single-organizer authority:** `eligibility-v2.compact` binds `organizer` to one key in the contract constructor; multi-NGO independent contracts require a future upgrade.
-5. **Service operator trust assumptions:** In Protocol B v2, the Midnight backend (`server-v2.ts`) generates and submits ZK proofs on behalf of wallet-free beneficiaries, so operators must protect `MIDNIGHT_PREVIEW_SEED`, `organizerSecretHex`, and `SUPABASE_SERVICE_ROLE_KEY`.
+5. **Service operator trust assumptions:** In Protocol B v2, the Midnight backend (`server-v2.ts`) generates ZK proofs on behalf of beneficiaries (and submits transactions in automated mode, or delegates fee-balancing to Lace in fallback mode while keeping `organizerSecret` strictly on the server), so operators must protect `MIDNIGHT_PREVIEW_SEED`, `organizerSecretHex`, and `SUPABASE_SERVICE_ROLE_KEY`.
 6. **Physical delivery remains NGO-reported:** Blockchain proofs verify report integrity and eligibility-claim rules, not real-world physical delivery of relief packages.
 7. **Original record truthfulness:** Cardano anchoring proves a financial report has not changed since anchoring; it does not prove the original off-chain receipts were honest.
 8. **Public indexer verification scope:** `midnightPublicVerification.ts` verifies transaction inclusion, `SUCCESS` status, and trusted contract address on the Preview indexer without decrypting private inputs.

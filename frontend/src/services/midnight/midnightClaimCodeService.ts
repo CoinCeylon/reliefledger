@@ -1,4 +1,13 @@
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import type { ConnectedAPI } from '@midnight-ntwrk/dapp-connector-api';
+import {
+  connectMidnightWallet,
+  formatMidnightWalletError,
+} from './midnightWalletService';
+import {
+  selectMidnightExecutionMode,
+  type MidnightExecutionMode,
+} from './laceAssistedPocService';
 
 /**
  * Historical Protocol B v1 Midnight Preview Merkle-tree commitment contract (`registerBeneficiary` / `claimAid`).
@@ -185,6 +194,307 @@ export interface BeneficiaryEntitlementPreview {
     privateNote: string | null;
     createdAt: string;
   } | null;
+}
+
+export interface MidnightServiceHealth {
+  ok: boolean;
+  blockchainReady: boolean;
+  provingReady: boolean;
+  status: string;
+  network?: string;
+  contractAddress?: string;
+  contractVersion?: string;
+  executionMode: MidnightExecutionMode;
+}
+
+export async function fetchMidnightServiceHealth(
+  fetchFn: typeof fetch = fetch,
+): Promise<MidnightServiceHealth> {
+  try {
+    const res = await fetchFn(`${MIDNIGHT_API_URL}/health`);
+    if (!res.ok) {
+      return {
+        ok: false,
+        blockchainReady: false,
+        provingReady: false,
+        status: 'unavailable',
+        executionMode: 'unavailable',
+      };
+    }
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      blockchainReady?: boolean;
+      provingReady?: boolean;
+      status?: string;
+      network?: string;
+      contractAddress?: string;
+      contractVersion?: string;
+    };
+    const health = {
+      ok: Boolean(json.ok),
+      blockchainReady: Boolean(json.blockchainReady),
+      provingReady: Boolean(json.provingReady),
+    };
+    return {
+      ...health,
+      status: String(json.status || (health.blockchainReady ? 'ready' : 'syncing')),
+      network: json.network,
+      contractAddress: json.contractAddress,
+      contractVersion: json.contractVersion,
+      executionMode: selectMidnightExecutionMode(health),
+    };
+  } catch {
+    return {
+      ok: false,
+      blockchainReady: false,
+      provingReady: false,
+      status: 'unavailable',
+      executionMode: 'unavailable',
+    };
+  }
+}
+
+async function pollReconcileWithBackoff(
+  operationId: string,
+  balancedTxHex: string,
+  extra: { label?: string; entitlementId?: string },
+  fetchFn: typeof fetch,
+  onProgress?: (msg: string) => void,
+): Promise<{ ok: boolean; status: number; body: Record<string, unknown> }> {
+  for (let attempt = 1; attempt <= 40; attempt += 1) {
+    if (attempt > 1) {
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+    onProgress?.(`Confirming transaction on Midnight Preview (check ${attempt}/40)...`);
+    const res = await fetchFn(`${MIDNIGHT_API_URL}/tx/reconcile`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        operationId,
+        balancedTxHex,
+        label: extra.label?.trim() || undefined,
+        entitlementId: extra.entitlementId || undefined,
+      }),
+    });
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (res.ok && body.ok) {
+      return { ok: true, status: res.status, body };
+    }
+    if (res.status !== 404) {
+      return { ok: false, status: res.status, body };
+    }
+  }
+  return {
+    ok: false,
+    status: 504,
+    body: { error: 'Timed out waiting for Midnight Preview indexer confirmation.' },
+  };
+}
+
+export async function registerAnonymousBeneficiaryWithLace(
+  campaignId: string,
+  label?: string,
+  entitlementId?: string,
+  options?: {
+    connectedApi?: ConnectedAPI | null;
+    fetchFn?: typeof fetch;
+    onProgress?: (msg: string) => void;
+  },
+): Promise<{ data: RegisteredBeneficiary | null; error: string | null }> {
+  const fetchFn = options?.fetchFn ?? fetch;
+  if (!isSupabaseConfigured || !supabase) {
+    return { data: null, error: 'Sign in to an organization workspace to register beneficiaries.' };
+  }
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token) {
+      return { data: null, error: 'Please sign in to register beneficiaries.' };
+    }
+
+    let api = options?.connectedApi ?? null;
+    if (!api) {
+      options?.onProgress?.('Connecting Lace Midnight Preview wallet...');
+      const connected = await connectMidnightWallet();
+      if (!connected.snapshot.hasSufficientDust) {
+        return {
+          data: null,
+          error: 'Insufficient tDUST in Lace Midnight Preview to fund transaction fees.',
+        };
+      }
+      api = connected.api;
+    }
+
+    const shielded = await api.getShieldedAddresses();
+    options?.onProgress?.('Generating zero-knowledge registration proof on server...');
+    const prepRes = await fetchFn(`${MIDNIGHT_API_URL}/register/prepare`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        campaignId,
+        label: label?.trim() || undefined,
+        entitlementId: entitlementId || undefined,
+        coinPublicKey: shielded.shieldedCoinPublicKey,
+        encryptionPublicKey: shielded.shieldedEncryptionPublicKey,
+      }),
+    });
+    const prepBody = (await prepRes.json().catch(() => ({}))) as {
+      ok?: boolean;
+      operationId?: string;
+      preBindingTxHex?: string;
+      claimCode?: string;
+      error?: string;
+    };
+    if (!prepRes.ok || !prepBody.ok || !prepBody.operationId || !prepBody.preBindingTxHex || !prepBody.claimCode) {
+      return {
+        data: null,
+        error: prepBody.error || `Could not prepare registration proof (${prepRes.status}).`,
+      };
+    }
+
+    options?.onProgress?.('Approve transaction funding in Lace Midnight...');
+    const balanced = await api.balanceUnsealedTransaction(prepBody.preBindingTxHex, { payFees: true });
+    options?.onProgress?.('Submitting Lace-funded registration to Midnight Preview...');
+    await api.submitTransaction(balanced.tx);
+
+    const rec = await pollReconcileWithBackoff(
+      prepBody.operationId,
+      balanced.tx,
+      { label, entitlementId },
+      fetchFn,
+      options?.onProgress,
+    );
+    if (!rec.ok) {
+      return {
+        data: null,
+        error: String(rec.body.error || `Registration reconciliation failed (${rec.status}).`),
+      };
+    }
+
+    return {
+      data: {
+        id: String(rec.body.id || ''),
+        claimCode: prepBody.claimCode,
+        txId: String(rec.body.txId || ''),
+        contractAddress: typeof rec.body.contractAddress === 'string' ? rec.body.contractAddress : undefined,
+        contractVersion: rec.body.contractVersion === 'v2' ? 'v2' : undefined,
+      },
+      error: null,
+    };
+  } catch (err) {
+    return { data: null, error: formatMidnightWalletError(err) };
+  }
+}
+
+export async function submitPublicClaimCodeWithLace(
+  campaignId: string,
+  claimCode: string,
+  options?: {
+    connectedApi?: ConnectedAPI | null;
+    fetchFn?: typeof fetch;
+    onProgress?: (msg: string) => void;
+  },
+): Promise<{
+  ok: boolean;
+  stage: PublicClaimStage;
+  txId: string | null;
+  message: string;
+}> {
+  const fetchFn = options?.fetchFn ?? fetch;
+  const check = validateClaimCodeInput(campaignId, claimCode);
+  if (!check.valid) {
+    return {
+      ok: false,
+      stage: 'invalid-credential',
+      txId: null,
+      message: check.error || 'Invalid claim code.',
+    };
+  }
+
+  try {
+    let api = options?.connectedApi ?? null;
+    if (!api) {
+      options?.onProgress?.('Connecting Lace Midnight Preview wallet...');
+      const connected = await connectMidnightWallet();
+      if (!connected.snapshot.hasSufficientDust) {
+        return {
+          ok: false,
+          stage: 'network-unavailable',
+          txId: null,
+          message: 'Insufficient tDUST in Lace Midnight Preview to fund claim fees.',
+        };
+      }
+      api = connected.api;
+    }
+
+    const shielded = await api.getShieldedAddresses();
+    options?.onProgress?.('Generating zero-knowledge eligibility proof on server...');
+    const prepRes = await fetchFn(`${MIDNIGHT_API_URL}/claim/prepare`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        campaignId: campaignId.trim(),
+        claimCode: claimCode.trim(),
+        coinPublicKey: shielded.shieldedCoinPublicKey,
+        encryptionPublicKey: shielded.shieldedEncryptionPublicKey,
+      }),
+    });
+    const prepBody = (await prepRes.json().catch(() => ({}))) as {
+      ok?: boolean;
+      operationId?: string;
+      preBindingTxHex?: string;
+      error?: string;
+    };
+    if (!prepRes.ok || !prepBody.ok || !prepBody.operationId || !prepBody.preBindingTxHex) {
+      const classified = classifyClaimAidError(prepRes.status, prepBody.error || '');
+      return {
+        ok: false,
+        stage: classified.stage,
+        txId: null,
+        message: classified.userMessage,
+      };
+    }
+
+    options?.onProgress?.('Approve claim fee funding in Lace Midnight...');
+    const balanced = await api.balanceUnsealedTransaction(prepBody.preBindingTxHex, { payFees: true });
+    options?.onProgress?.('Submitting Lace-funded claim to Midnight Preview...');
+    await api.submitTransaction(balanced.tx);
+
+    const rec = await pollReconcileWithBackoff(
+      prepBody.operationId,
+      balanced.tx,
+      {},
+      fetchFn,
+      options?.onProgress,
+    );
+    if (!rec.ok) {
+      const classified = classifyClaimAidError(rec.status, String(rec.body.error || ''));
+      return {
+        ok: false,
+        stage: classified.stage,
+        txId: null,
+        message: classified.userMessage,
+      };
+    }
+
+    return {
+      ok: true,
+      stage: 'confirmed',
+      txId: typeof rec.body.txId === 'string' ? rec.body.txId : null,
+      message:
+        'Eligibility verified privately on Midnight via Lace-assisted funding. This confirms first-time claim eligibility, not physical delivery.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      stage: 'network-unavailable',
+      txId: null,
+      message: formatMidnightWalletError(err),
+    };
+  }
 }
 
 export async function registerAnonymousBeneficiary(

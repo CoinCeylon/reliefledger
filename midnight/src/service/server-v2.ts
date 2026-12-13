@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import { WebSocket } from 'ws';
 import pino from 'pino';
 import { submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import { ContractState } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
 import { waitForFunds, type EnvironmentConfiguration } from '@midnightntwrk/testkit-js';
 import { getConfig } from '../config.js';
@@ -21,6 +22,8 @@ import { buildProviders } from '../providers.js';
 import { compiledEligibilityV2, ledger, pureCircuits, zkConfigPathV2 } from '../../contracts/v2.js';
 import { createRest } from './supabase.js';
 import { createV2ServiceHandler, toHex } from './v2-handler.js';
+import { buildProvingOnlyProviders, proveCallToPreBindingHex } from './lace-assisted-poc.js';
+import { DurableMidnightReservationStore } from './supabaseReservationStore.js';
 
 // @ts-expect-error WebSocket global assignment for apollo
 globalThis.WebSocket = WebSocket;
@@ -91,6 +94,17 @@ const chainState: {
 };
 
 const ngo = compiledEligibilityV2({ organizerSecret });
+const reservations = new DurableMidnightReservationStore({ url: supa.url, serviceKey: supa.serviceKey });
+const readOnlyPublicDataProvider = indexerPublicDataProvider(config.indexer, config.indexerWS);
+
+async function checkProofServerHealthy(): Promise<boolean> {
+  try {
+    const res = await fetch(`${config.proofServer}/health`, { signal: AbortSignal.timeout(2000) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
 
 let queue: Promise<unknown> = Promise.resolve();
 function serial<T>(job: () => Promise<T>): Promise<T> {
@@ -101,10 +115,8 @@ function serial<T>(job: () => Promise<T>): Promise<T> {
 
 let countsCache: { at: number; value: { registered: number; claims: number } } | null = null;
 async function readCountsFresh() {
-  if (!providers) {
-    throw new Error('Midnight providers are still initializing.');
-  }
-  const read = await providers.publicDataProvider.queryContractState(contractAddress as any);
+  const publicData = providers?.publicDataProvider ?? readOnlyPublicDataProvider;
+  const read = await publicData.queryContractState(contractAddress as any);
   if (!read) throw new Error('Contract state not found on the indexer.');
   const state = ledger(read.contractState.deserialize({ v9: ContractState } as any).data) as any;
   return { registered: Number(state.registeredCount), claims: Number(state.claimCount) };
@@ -468,6 +480,38 @@ const handler = createV2ServiceHandler({
   computeCommitmentHex: (secret, campaignIdBytes) =>
     toHex(pureCircuits.commitmentOf(secret, campaignIdBytes) as Uint8Array),
   getBlockchainStatus: () => ({ ...chainState }),
+  getProvingReady: checkProofServerHealthy,
+  reservations,
+  prepareRegisterPreBinding: async (secret, campaignIdBytes, walletKeys) => {
+    const provingProviders = buildProvingOnlyProviders(zkConfigPathV2, config, walletKeys);
+    const commitment = pureCircuits.commitmentOf(secret, campaignIdBytes);
+    const proved = await proveCallToPreBindingHex(provingProviders, {
+      compiledContract: ngo,
+      contractAddress,
+      privateStateId: PRIVATE_STATE_ID,
+      circuitId: 'registerBeneficiary',
+      args: [commitment],
+    });
+    return {
+      preBindingTxHex: proved.preBindingTxHex,
+      callFingerprint: proved.primaryCallFingerprint,
+    };
+  },
+  prepareClaimPreBinding: async (secret, campaignIdBytes, walletKeys) => {
+    const provingProviders = buildProvingOnlyProviders(zkConfigPathV2, config, walletKeys);
+    const beneficiary = compiledEligibilityV2({ beneficiarySecret: secret, campaignIdBytes });
+    const proved = await proveCallToPreBindingHex(provingProviders, {
+      compiledContract: beneficiary,
+      contractAddress,
+      privateStateId: PRIVATE_STATE_ID,
+      circuitId: 'claimAid',
+      args: [campaignIdBytes],
+    });
+    return {
+      preBindingTxHex: proved.preBindingTxHex,
+      callFingerprint: proved.primaryCallFingerprint,
+    };
+  },
   submitRegister: async (secret, campaignIdBytes) => {
     if (!providers || !chainState.ready) {
       throw new Error('Midnight blockchain runtime is not ready.');
