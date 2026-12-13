@@ -7,7 +7,7 @@
 [![Midnight Preview](https://img.shields.io/badge/Midnight-Preview-6E56CF)](https://indexer.preview.midnight.network/api/v4/graphql)
 
 > **Demo Video:** *Pending — Official demonstration video URL not yet supplied. See [DEMO.md](./DEMO.md) for the 3-minute recording script and checklist.*  
-> **Live Demo:** *Local & Vercel-ready (`frontend/vercel.json`); public Vercel URL pending final deployment approval. See [docs/deployment/hosting-guide.md](./docs/deployment/hosting-guide.md).*
+> **Live Demo:** https://disasterfund-five.vercel.app (Hosted on Vercel; Midnight Preview backend bridged via Cloudflare Quick Tunnel during live demos. See [docs/deployment/hosting-guide.md](./docs/deployment/hosting-guide.md).)
 
 ---
 
