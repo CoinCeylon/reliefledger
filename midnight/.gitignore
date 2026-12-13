@@ -9,3 +9,4 @@ deployment.json
 .env.preprod
 .env.*
 deployment.*.json
+deployment-*.json

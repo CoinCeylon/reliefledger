@@ -60,7 +60,7 @@ export function PortalFooter() {
 
         <div className="mt-8 flex flex-col gap-2 border-t border-slate-100 pt-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
           <p>
-            UniHack 2026 Prototype · Simulated LKR donations only — no real funds or payment cards processed.
+            Simulated LKR donations only — no real funds or payment cards processed.
           </p>
           <p>
             Beneficiary personal identities are strictly excluded from public views.

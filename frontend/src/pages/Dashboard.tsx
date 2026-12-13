@@ -82,8 +82,8 @@ export function Dashboard({
           <p className="text-xs font-medium text-slate-500">
             {formattedDate} <span aria-hidden="true">·</span>{' '}
             {isLiveDb
-              ? 'Connected to Supabase PostgreSQL'
-              : 'Demo Sandbox · Temporary local preview (Sign in to save to PostgreSQL)'}
+              ? 'Organization Operations Workspace'
+              : 'Demo Sandbox · Sign in to save organization records'}
           </p>
           <h2 className="mt-1.5 font-display text-[26px] sm:text-[28px] font-extrabold tracking-tight text-slate-950 leading-tight">
             Good morning, Administrator
@@ -167,6 +167,33 @@ export function Dashboard({
             description="Active emergency relief operations across Sri Lanka"
             icon={FolderKanban}
           />
+        </div>
+
+        {/* Operational Priorities Strip (derived strictly from live campaign state) */}
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="surface-card rounded-xl px-4 py-3 flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-600">Draft Campaigns (Unpublished)</span>
+            <span className="font-mono text-sm font-bold text-[#0B1F3A] tabular-nums">
+              {campaigns.filter((c) => !c.isPublished).length}
+            </span>
+          </div>
+          <div className="surface-card rounded-xl px-4 py-3 flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-600">Awaiting Midnight Policy</span>
+            <span className="font-mono text-sm font-bold text-amber-800 tabular-nums">
+              {campaigns.filter((c) => !c.midnightPolicyId).length}
+            </span>
+          </div>
+          <div className="surface-card rounded-xl px-4 py-3 flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-600">Mean Distribution Progress</span>
+            <span className="font-mono text-sm font-bold text-[#0B3B2E] tabular-nums">
+              {campaigns.length > 0
+                ? Math.round(
+                    campaigns.reduce((acc, c) => acc + c.distributionProgress, 0) / campaigns.length,
+                  )
+                : 0}
+              %
+            </span>
+          </div>
         </div>
       </section>
 
@@ -295,8 +322,8 @@ export function Dashboard({
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 {isLiveDb
-                  ? 'Recorded operational ledger · PostgreSQL'
-                  : 'Fictional sample activity · Demo Sandbox'}
+                  ? 'Recorded operational ledger'
+                  : 'Sample activity · Demo Sandbox'}
               </p>
             </div>
             <span className="text-xs font-mono text-slate-400 tabular-nums shrink-0">

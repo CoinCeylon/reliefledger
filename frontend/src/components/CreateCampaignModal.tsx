@@ -45,10 +45,6 @@ export function CreateCampaignModal({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
-  // The parent passes a new onClose function on every render. Keep it in a ref so a
-  // background data refresh cannot re-run the reset below and wipe what is being typed.
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen) {
@@ -68,7 +64,7 @@ export function CreateCampaignModal({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onCloseRef.current();
+        onClose();
       }
     };
 
@@ -77,7 +73,7 @@ export function CreateCampaignModal({
       window.clearTimeout(focusTimer);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen]);
+  }, [isOpen, onClose]);
 
   if (!isOpen) {
     return null;
@@ -157,7 +153,7 @@ export function CreateCampaignModal({
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
               {isLiveDb
-                ? 'Saves a new relief campaign to Supabase PostgreSQL (no blockchain transaction yet).'
+                ? 'Create a new relief campaign for your organization.'
                 : 'Adds a new demonstration campaign to local Demo Sandbox state.'}
             </p>
           </div>

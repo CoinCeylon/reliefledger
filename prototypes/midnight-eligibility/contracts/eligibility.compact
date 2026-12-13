@@ -1,0 +1,96 @@
+pragma language_version >= 0.23;
+
+import CompactStandardLibrary;
+
+export struct CampaignPolicy {
+  approvedZoneCommitment: Bytes<32>;
+  maxEligibilityTier: Uint<8>;
+  active: Boolean;
+}
+
+// Public on-chain ledger state (zero beneficiary PII and zero organizer secrets)
+export ledger authorityDomainLedger: Bytes<32>;
+export ledger organizerAuthority: Bytes<32>;
+export ledger campaignPolicies: Map<Bytes<32>, CampaignPolicy>;
+export ledger usedNullifiers: Set<Bytes<32>>;
+export ledger verifiedDistributionCount: Counter;
+
+// Private witnesses supplied locally on the prover's machine (never written to ledger)
+witness organizerSecret(): Bytes<32>;
+witness beneficiarySecret(): Bytes<32>;
+witness beneficiaryZoneCode(): Bytes<32>;
+witness beneficiaryTier(): Uint<8>;
+witness credentialDigest(): Bytes<32>;
+
+// Binds contract deployment to an organizer authority commitment without revealing organizerSecret
+constructor(authorityDomain: Bytes<32>) {
+  const disclosedDomain = disclose(authorityDomain);
+  const authority = persistentHash<[Bytes<32>, Bytes<32>]>(
+    [disclosedDomain, organizerSecret()],
+  );
+  authorityDomainLedger = disclosedDomain;
+  organizerAuthority = disclose(authority);
+}
+
+// Registers an NGO campaign's eligibility policy (restricted to authorized organizer)
+export circuit registerCampaignPolicy(
+  policyId: Bytes<32>,
+  approvedZoneCommitment: Bytes<32>,
+  maxTier: Uint<8>,
+): [] {
+  const computedAuthority = persistentHash<[Bytes<32>, Bytes<32>]>(
+    [authorityDomainLedger, organizerSecret()],
+  );
+  assert(computedAuthority == organizerAuthority, "Unauthorized: caller is not the campaign organizer");
+
+  const disclosedPolicyId = disclose(policyId);
+  assert(!campaignPolicies.member(disclosedPolicyId), "Campaign policy already registered");
+  campaignPolicies.insert(
+    disclosedPolicyId,
+    CampaignPolicy {
+      approvedZoneCommitment: disclose(approvedZoneCommitment),
+      maxEligibilityTier: disclose(maxTier),
+      active: true,
+    },
+  );
+}
+
+// Proves emergency food-package eligibility without disclosing identity, zone, or tier
+export circuit claimAidPackage(policyId: Bytes<32>): Bytes<32> {
+  const disclosedPolicyId = disclose(policyId);
+  assert(campaignPolicies.member(disclosedPolicyId), "Unknown campaign policy");
+
+  const policy = campaignPolicies.lookup(disclosedPolicyId);
+  assert(policy.active, "Campaign policy is inactive");
+
+  const secret = beneficiarySecret();
+  const zoneCode = beneficiaryZoneCode();
+  const tier = beneficiaryTier();
+  const credDigest = credentialDigest();
+
+  // 1. Verify synthetic credential integrity without exposing private fields
+  const expectedCred = persistentHash<[Bytes<32>, Bytes<32>, Bytes<32>, Uint<8>]>(
+    [disclosedPolicyId, secret, zoneCode, tier],
+  );
+  assert(credDigest == expectedCred, "Invalid or tampered beneficiary credential");
+
+  // 2. Verify approved disaster zone without revealing zoneCode
+  const zoneCommitment = persistentHash<[Bytes<32>, Bytes<32>]>(
+    [disclosedPolicyId, zoneCode],
+  );
+  assert(zoneCommitment == policy.approvedZoneCommitment, "Beneficiary not in approved disaster zone");
+
+  // 3. Verify eligibility tier (lower/equal tier qualifies) without revealing tier
+  assert(tier <= policy.maxEligibilityTier, "Beneficiary does not meet eligibility tier");
+
+  // 4. Derive campaign-scoped deterministic nullifier & prevent duplicate claims
+  const nullifier = persistentHash<[Bytes<32>, Bytes<32>]>(
+    [disclosedPolicyId, secret],
+  );
+  const disclosedNullifier = disclose(nullifier);
+  assert(!usedNullifiers.member(disclosedNullifier), "Duplicate claim for this campaign");
+
+  usedNullifiers.insert(disclosedNullifier);
+  verifiedDistributionCount.increment(1);
+  return disclosedNullifier;
+}

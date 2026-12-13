@@ -248,9 +248,9 @@ export function Topbar({
           <span>Public Portal</span>
         </button>
 
-        {/* Live database indicator */}
+        {/* Workspace status indicator */}
         <div
-          title={isLiveDb ? 'Connected to Supabase PostgreSQL' : 'Demonstration mode active'}
+          title={isLiveDb ? 'Authenticated organization workspace' : 'Demonstration mode active'}
           className="hidden xl:flex items-center gap-1.5 rounded-full bg-slate-100/90 px-2.5 py-1 text-[11px] font-medium text-slate-600 ring-1 ring-inset ring-slate-900/[0.05]"
         >
           <span
@@ -259,7 +259,7 @@ export function Topbar({
             }`}
           />
           <Database className="h-3 w-3 text-slate-500" aria-hidden={true} />
-          <span>{isLiveDb ? 'PostgreSQL Live' : 'Demo Workspace'}</span>
+          <span>{isLiveDb ? 'Connected' : 'Demo Workspace'}</span>
         </div>
 
         {/* User profile dropdown */}
@@ -313,7 +313,7 @@ export function Topbar({
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${isLiveDb ? 'bg-emerald-600' : 'bg-slate-400'}`}
                   />
-                  {currentUser ? `Supabase · ${currentUser.email}` : 'Demo Session · Fictional Data'}
+                  {currentUser ? currentUser.email : 'Demo Session · Sample Data'}
                 </p>
               </div>
               <div className="p-1.5 space-y-0.5">
@@ -342,7 +342,7 @@ export function Topbar({
                       className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium text-emerald-800 hover:bg-emerald-50"
                     >
                       <LogIn className="h-4 w-4" aria-hidden={true} />
-                      <span>Sign In with Supabase</span>
+                      <span>Sign In</span>
                     </button>
                     <button
                       type="button"

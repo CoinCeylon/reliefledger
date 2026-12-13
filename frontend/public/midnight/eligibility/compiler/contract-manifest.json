@@ -1,0 +1,79 @@
+{
+  "manifest-version": "1",
+  "compiler-version": "0.37.0",
+  "compiler-commit": "60d8bf03033698ffcad47d905f861fcfae639859",
+  "language-version": "0.29.0",
+  "runtime-version": "0.22.0",
+  "compiler": {
+    "type": "directory",
+    "contract-info.json": {
+      "type": "file",
+      "size": 3504,
+      "hash": "0f79ce1775171305ad119503ca8d6b97f4b36b7c10f8b0d467cb6bd90f3f8ef3"
+    }
+  },
+  "contract": {
+    "type": "directory",
+    "index.d.ts": {
+      "type": "file",
+      "size": 3548,
+      "hash": "1c5094016bad6cfaa30eaf7c9330e5cef6ee146e6c9790161737a790d612e8c3"
+    },
+    "index.js": {
+      "type": "file",
+      "size": 66020,
+      "hash": "e7982d09c4dfa06dd084c322ba119b27c5ebe5d912964a7c5da14169e5e410b5"
+    },
+    "index.js.map": {
+      "type": "file",
+      "size": 2618,
+      "hash": "f56143bd0c373ef00622809a511e94c830ad2ba162aa4c6970f6d11fe65c7304"
+    }
+  },
+  "zkir": {
+    "type": "directory",
+    "claimAidPackage.bzkir": {
+      "type": "file",
+      "size": 1826,
+      "hash": "7f14eae0e017f1d86d949c8f103f3a48c21280c4b05e44aa155cc16adee55f7c"
+    },
+    "claimAidPackage.zkir": {
+      "type": "file",
+      "size": 6432,
+      "hash": "e497c42ef79c65cec2cee6de99a68fcfa38e234ba683712cbbdc0299081bbfae"
+    },
+    "registerCampaignPolicy.bzkir": {
+      "type": "file",
+      "size": 1102,
+      "hash": "feebb815429e436b76a55267d4c58014152fd59964bf7be1070cbf98ea058d58"
+    },
+    "registerCampaignPolicy.zkir": {
+      "type": "file",
+      "size": 3784,
+      "hash": "2789e56be1c1acd455813d2af4395e0c2d7a56252d0db1e458eff4b98d7ca7a6"
+    }
+  },
+  "keys": {
+    "type": "directory",
+    "claimAidPackage.prover": {
+      "type": "file",
+      "size": 22550578,
+      "hash": "095ada9f201283a16410fcbf543d541ca77bd5ecf2f32c4ae0bab72d99afe3ce"
+    },
+    "claimAidPackage.verifier": {
+      "type": "file",
+      "size": 2121,
+      "hash": "022c2b9402e03de688b0a1e114857badaf05a6ed35061be4733c0d1c7cf2298d"
+    },
+    "registerCampaignPolicy.prover": {
+      "type": "file",
+      "size": 11277662,
+      "hash": "4486efbf91f7eed5b3c3f882f0c5dfce7996c8d12e96b36b6f795425170a6d7d"
+    },
+    "registerCampaignPolicy.verifier": {
+      "type": "file",
+      "size": 2121,
+      "hash": "a65fcc7290abd1ce5af0113e16426657d60d9b67d3f10f2ffcc1dbe5622439c8"
+    }
+  }
+}

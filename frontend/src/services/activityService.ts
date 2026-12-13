@@ -20,7 +20,7 @@ export function mapDbActivityToModel(row: any): ActivityRecord {
     description: row.description,
     campaignName: row.campaigns?.name || 'Relief Campaign',
     timestamp: createdDate,
-    recordLabel: 'PostgreSQL record',
+    recordLabel: 'Verified record',
   };
 }
 

@@ -1,3 +1,5 @@
+import type { ReportAnchorRecord } from './cardano';
+
 /**
  * Core domain types for the DisasterFund Organisation Dashboard MVP.
  * Designed so future Cardano (public transparency) and Midnight (private proofs)
@@ -49,6 +51,17 @@ export interface PublicPortalSummary {
   totalReportedDistributions: number;
 }
 
+export interface PublicCampaignVerificationSummary {
+  status: 'submitted' | 'confirming' | 'confirmed';
+  reportVersion: number;
+  reportReference: string;
+  cardanoTxHash: string;
+  confirmations: number;
+  submittedAt: string;
+  verifiedAt: string | null;
+  hasLiveChanges: boolean;
+}
+
 export interface PublicCampaign {
   id: string;
   name: string;
@@ -69,6 +82,7 @@ export interface PublicCampaign {
   createdAt: string;
   cardanoReferenceId: string | null;
   midnightPolicyId: string | null;
+  verificationSummary?: PublicCampaignVerificationSummary | null;
 }
 
 export interface PublicEvidenceItem {
@@ -110,6 +124,7 @@ export interface PublicCampaignDetail {
   approvedEvidence: PublicEvidenceItem[];
   publicDistributions: PublicDistributionUpdate[];
   recentDonations: PublicDonationSummary[];
+  reportAnchors?: ReportAnchorRecord[];
 }
 
 export interface PublicSimulatedDonationResponse {
@@ -148,6 +163,7 @@ export interface DistributionRecord {
   quantity: number;
   distributionDate: string;
   evidenceReference?: string | null;
+  midnightProofRef?: string | null;
   createdAt: string;
 }
 
@@ -192,7 +208,7 @@ export interface ActivityRecord {
   quantityLabel?: string;
   campaignName: string;
   timestamp: string;
-  recordLabel: 'Demo record' | 'Sample activity' | 'PostgreSQL record';
+  recordLabel: 'Demo record' | 'Sample activity' | 'Verified record';
 }
 
 export interface OrganisationProfile {

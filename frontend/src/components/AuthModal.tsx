@@ -110,7 +110,7 @@ export function AuthModal({
             {mode === 'signin' ? 'Sign in to DisasterFund' : 'Create Relief Account'}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Secure Supabase PostgreSQL Authentication &amp; Multi-Tenant RLS
+            Authenticated NGO Operations Workspace
           </p>
         </div>
         {variant === 'modal' && (

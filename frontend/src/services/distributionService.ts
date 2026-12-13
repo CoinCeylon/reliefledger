@@ -13,6 +13,7 @@ export function mapDbDistributionToModel(row: any): DistributionRecord {
     quantity: Number(row.quantity) || 0,
     distributionDate: createdDate,
     evidenceReference: row.evidence_reference || null,
+    midnightProofRef: row.midnight_proof_ref || null,
     createdAt: createdDate,
   };
 }
@@ -62,6 +63,7 @@ export async function recordDistribution(input: {
   evidenceReference?: string;
   newDistributionProgress?: number;
   isPublicEvidence?: boolean;
+  midnightProofRef?: string | null;
 }): Promise<{ data: DistributionRecord | null; error: string | null }> {
   const fallback: DistributionRecord = {
     id: `dist-${Date.now()}`,
@@ -71,6 +73,7 @@ export async function recordDistribution(input: {
     quantity: input.quantity,
     distributionDate: input.distributionDate || 'Today',
     evidenceReference: input.evidenceReference || null,
+    midnightProofRef: input.midnightProofRef || null,
     createdAt: 'Just now',
   };
 
@@ -103,6 +106,30 @@ export async function recordDistribution(input: {
     });
 
     if (!rpcError && rpcData) {
+      if (input.midnightProofRef && rpcData.id) {
+        const { data: updatedRows, error: updateError } = await supabase
+          .from('distributions')
+          .update({ midnight_proof_ref: input.midnightProofRef })
+          .eq('id', rpcData.id)
+          .select('id');
+
+        if (updateError || !updatedRows || updatedRows.length === 0) {
+          return {
+            data: null,
+            error:
+              updateError?.message ||
+              'Distribution was created, but Midnight proof reference could not be persisted (permission denied or 0 rows updated).',
+          };
+        }
+
+        return {
+          data: mapDbDistributionToModel({
+            ...rpcData,
+            midnight_proof_ref: input.midnightProofRef,
+          }),
+          error: null,
+        };
+      }
       return { data: mapDbDistributionToModel(rpcData), error: null };
     }
 
@@ -116,6 +143,7 @@ export async function recordDistribution(input: {
         distribution_date: input.distributionDate || new Date().toISOString().split('T')[0],
         evidence_reference: input.evidenceReference || null,
         is_public_evidence: Boolean(input.isPublicEvidence),
+        midnight_proof_ref: input.midnightProofRef || null,
       })
       .select('*, campaigns(name)')
       .single();

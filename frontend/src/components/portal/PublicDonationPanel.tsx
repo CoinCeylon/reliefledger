@@ -215,7 +215,7 @@ export function PublicDonationPanel({
           <div className="flex items-start gap-2">
             <ShieldAlert className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" aria-hidden={true} />
             <p>
-              <strong>Simulated Payment Notice:</strong> This is a UniHack 2026 transparency prototype. No real money, bank card details, or payment gateway charges are collected or represented as actual cash transfers.
+              Demo donation. No payment will be processed.
             </p>
           </div>
         </div>

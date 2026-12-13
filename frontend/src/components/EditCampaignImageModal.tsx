@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { X } from 'lucide-react';
 import type { Campaign } from '../types/disasterFund';
@@ -20,25 +20,18 @@ export function EditCampaignImageModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Reset only when a different campaign is opened, not on every background data refresh.
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  const campaignRef = useRef(campaign);
-  campaignRef.current = campaign;
-  const campaignId = campaign?.id ?? null;
-
   useEffect(() => {
-    if (!campaignRef.current) return;
-    setImageUrl(campaignRef.current.imageUrl ?? null);
+    if (!campaign) return;
+    setImageUrl(campaign.imageUrl ?? null);
     setSaving(false);
     setError(null);
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCloseRef.current();
+      if (event.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [campaignId]);
+  }, [campaign, onClose]);
 
   if (!campaign) return null;
 

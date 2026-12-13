@@ -4,7 +4,7 @@ import { CampaignDetailsModal } from './components/CampaignDetailsModal';
 import { CreateCampaignModal } from './components/CreateCampaignModal';
 import { DeleteCampaignModal } from './components/DeleteCampaignModal';
 import { EditCampaignImageModal } from './components/EditCampaignImageModal';
-import { ModulePlaceholder } from './components/ModulePlaceholder';
+import { BeneficiariesPage } from './pages/BeneficiariesPage';
 import { SIDEBAR_NAV_ITEMS, Sidebar } from './components/Sidebar';
 import { Topbar } from './components/Topbar';
 import { AuthModal } from './components/AuthModal';
@@ -15,7 +15,6 @@ import {
   INITIAL_ACTIVITIES,
   INITIAL_CAMPAIGNS,
   ORGANISATION_PROFILE,
-  PLACEHOLDER_MODULES,
   SAMPLE_NOTIFICATIONS,
 } from './data/mockData';
 import { Dashboard } from './pages/Dashboard';
@@ -23,7 +22,8 @@ import { CampaignsPage } from './pages/CampaignsPage';
 import { DonationsPage } from './pages/DonationsPage';
 import { ExpensesPage } from './pages/ExpensesPage';
 import { DistributionsPage } from './pages/DistributionsPage';
-import { BeneficiariesPanel } from './components/BeneficiariesPanel';
+import { ReportsPage } from './pages/ReportsPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { PortalNavbar } from './components/portal/PortalNavbar';
 import { PortalFooter } from './components/portal/PortalFooter';
 import { PortalHomePage } from './pages/portal/PortalHomePage';
@@ -68,6 +68,7 @@ import {
 } from './services/distributionService';
 import { fetchActivities } from './services/activityService';
 import { isSupabaseConfigured } from './lib/supabase';
+import { navigateTo } from './utils/router';
 import {
   getCurrentSession,
   signOutUser,
@@ -386,7 +387,7 @@ export default function App() {
 
       const { data: newCampaign, error } = await createCampaign(targetOrgId, payload);
       if (error || !newCampaign) {
-        throw new Error(error || 'Failed to persist campaign to Supabase PostgreSQL.');
+        throw new Error(error || 'Failed to save campaign.');
       }
 
       await refreshLiveWorkspace(targetOrgId);
@@ -394,7 +395,7 @@ export default function App() {
       setActiveSection('overview');
       setSearchQuery('');
       setStatusMessage(
-        `Campaign "${payload.name}" saved to Supabase PostgreSQL ${
+        `Campaign "${payload.name}" saved ${
           payload.isPublished ? 'and published to the Public Portal' : 'as a Private Draft'
         }.`,
       );
@@ -452,6 +453,7 @@ export default function App() {
       status: CampaignStatus;
       isPublished: boolean;
       imageUrl: string | null;
+      midnightPolicyId: string | null;
     }>,
   ) => {
     setActionError(null);
@@ -503,7 +505,7 @@ export default function App() {
     if (!currentOrgId) return;
     await seedDemoCampaignsInDb(currentOrgId);
     await refreshLiveWorkspace(currentOrgId);
-    setStatusMessage('Fictional demonstration campaigns seeded into PostgreSQL.');
+    setStatusMessage('Sample relief campaigns added to workspace.');
   };
 
   // Record Donation Action
@@ -563,7 +565,7 @@ export default function App() {
       amountLkr: payload.amount,
       campaignName,
       timestamp: formatActivityTime(),
-      recordLabel: isLiveDb ? 'PostgreSQL record' : 'Demo record',
+      recordLabel: isLiveDb ? 'Verified record' : 'Demo record',
     };
 
     setActivities((prev) => [newActivity, ...prev]);
@@ -635,7 +637,7 @@ export default function App() {
       amountLkr: payload.amount,
       campaignName,
       timestamp: formatActivityTime(),
-      recordLabel: isLiveDb ? 'PostgreSQL record' : 'Demo record',
+      recordLabel: isLiveDb ? 'Verified record' : 'Demo record',
     };
 
     setActivities((prev) => [newActivity, ...prev]);
@@ -658,6 +660,7 @@ export default function App() {
     evidenceReference?: string;
     newDistributionProgress?: number;
     isPublicEvidence?: boolean;
+    midnightProofRef?: string | null;
   }) => {
     const { data: dist, error } = await recordDistribution(payload);
     if (error) {
@@ -686,6 +689,7 @@ export default function App() {
           quantity: payload.quantity,
           distributionDate: payload.distributionDate || 'Today',
           evidenceReference: payload.evidenceReference || null,
+          midnightProofRef: payload.midnightProofRef || null,
           createdAt: 'Just now',
         };
 
@@ -710,7 +714,7 @@ export default function App() {
       quantityLabel: `${payload.quantity} packages`,
       campaignName,
       timestamp: formatActivityTime(),
-      recordLabel: isLiveDb ? 'PostgreSQL record' : 'Demo record',
+      recordLabel: isLiveDb ? 'Verified record' : 'Demo record',
     };
 
     setActivities((prev) => [newActivity, ...prev]);
@@ -770,7 +774,7 @@ export default function App() {
     if (typeof window !== 'undefined') {
       sessionStorage.removeItem(DEMO_ACTIVE_SESSION_KEY);
     }
-    setStatusMessage(`Signed in as ${user.email}. Supabase PostgreSQL session active.`);
+    setStatusMessage(`Signed in as ${user.email}.`);
     setIsDemoMode(false);
   };
 
@@ -848,7 +852,7 @@ export default function App() {
         <div className="text-center">
           <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[#0B3B2E] border-t-transparent" />
           <p className="mt-3 text-xs font-medium text-slate-500">
-            Verifying Supabase session...
+            Verifying session...
           </p>
         </div>
       </div>
@@ -1022,19 +1026,51 @@ export default function App() {
                 }}
                 onReturnToOverview={() => setActiveSection('overview')}
               />
-                        ) : activeSection === 'beneficiaries' ? (
-              <div className="space-y-4">
-                <div>
-                  <h2 className="text-lg font-semibold text-[#0B1F3A]">Beneficiaries</h2>
-                  <p className="text-xs text-slate-500">
-                    Register beneficiaries privately on the Midnight blockchain. Only an anonymous fingerprint is stored.
-                  </p>
-                </div>
-                <BeneficiariesPanel campaigns={campaigns.map((c) => ({ id: c.id, label: c.name }))} />
-              </div>
+            ) : activeSection === 'reports' ? (
+              <ReportsPage
+                campaigns={campaignsWithUnits}
+                isAuthenticated={Boolean(currentUser)}
+                isLiveDb={isLiveDb}
+                onReturnToOverview={() => setActiveSection('overview')}
+                onOpenAuthModal={() => setIsAuthModalOpen(true)}
+                onNavigateToSettings={() => setActiveSection('settings')}
+                onAnchorVerified={() => {
+                  if (currentOrgId) {
+                    refreshLiveWorkspace(currentOrgId);
+                  }
+                }}
+              />
+            ) : activeSection === 'settings' ? (
+              <SettingsPage
+                organisation={orgProfile}
+                isAuthenticated={Boolean(currentUser)}
+                isLiveDb={isLiveDb}
+                userEmail={currentUser?.email}
+                onReturnToOverview={() => setActiveSection('overview')}
+                onOpenAuthModal={() => setIsAuthModalOpen(true)}
+              />
+            ) : activeSection === 'beneficiaries' ? (
+              <BeneficiariesPage
+                campaigns={campaignsWithUnits}
+                distributions={distributions}
+                onOpenRecordDistribution={(campaignId) => {
+                  setQuickCampaignId(campaignId);
+                  setIsRecordDistributionOpen(true);
+                }}
+                onNavigateToCampaigns={() => setActiveSection('campaigns')}
+                onNavigateToSettings={() => setActiveSection('settings')}
+                onReturnToOverview={() => setActiveSection('overview')}
+              />
             ) : (
-              <ModulePlaceholder
-                moduleConfig={PLACEHOLDER_MODULES[activeSection]}
+              <BeneficiariesPage
+                campaigns={campaignsWithUnits}
+                distributions={distributions}
+                onOpenRecordDistribution={(campaignId) => {
+                  setQuickCampaignId(campaignId);
+                  setIsRecordDistributionOpen(true);
+                }}
+                onNavigateToCampaigns={() => setActiveSection('campaigns')}
+                onNavigateToSettings={() => setActiveSection('settings')}
                 onReturnToOverview={() => setActiveSection('overview')}
               />
             )}
@@ -1044,11 +1080,18 @@ export default function App() {
         <footer className="border-t border-slate-200/75 bg-white/80 px-4 py-3.5 text-xs text-slate-400 sm:px-6 lg:px-8">
           <div className="mx-auto flex max-w-[1240px] flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
             <span>
-              DisasterFund · {orgProfile.name} · Supabase PostgreSQL Backend
+              DisasterFund · {orgProfile.name}
             </span>
-            <span>
-              UniHack 2026 · Cardano &amp; Midnight testnet integrations
-            </span>
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => navigateTo('/portal')}
+                className="hover:text-slate-700 transition-colors"
+              >
+                Public Transparency Portal
+              </button>
+              <span>Cardano Preprod &amp; Midnight Preview</span>
+            </div>
           </div>
         </footer>
       </div>

@@ -32,18 +32,13 @@ export function RecordDonationModal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const amountRef = useRef<HTMLInputElement>(null);
-  // The app reloads data every 30s and on window focus, which creates a new `campaigns`
-  // array. Read it through a ref so the form only resets when it OPENS, never mid-typing.
-  const campaignsRef = useRef(campaigns);
-  campaignsRef.current = campaigns;
 
   useEffect(() => {
     if (!isOpen) return;
-    const latest = campaignsRef.current;
     const preferredId =
-      defaultCampaignId && latest.some((c) => c.id === defaultCampaignId)
+      defaultCampaignId && campaigns.some((c) => c.id === defaultCampaignId)
         ? defaultCampaignId
-        : latest[0]?.id || '';
+        : campaigns[0]?.id || '';
     setCampaignId(preferredId);
     const randRef = `SIM-DON-${Math.floor(Math.random() * 900000 + 100000)}`;
     setDonationReference(randRef);
@@ -53,12 +48,7 @@ export function RecordDonationModal({
 
     const timer = setTimeout(() => amountRef.current?.focus(), 50);
     return () => clearTimeout(timer);
-  }, [isOpen, defaultCampaignId]);
-
-  // If the campaign list was still loading when the form opened, pick the first one once it arrives.
-  useEffect(() => {
-    if (isOpen && !campaignId && campaigns[0]) setCampaignId(campaigns[0].id);
-  }, [isOpen, campaigns, campaignId]);
+  }, [isOpen, campaigns, defaultCampaignId]);
 
   if (!isOpen) return null;
 
@@ -118,7 +108,7 @@ export function RecordDonationModal({
                 Record Simulated Donation
               </h2>
               <p className="text-xs text-slate-500">
-                Log donor inflow to campaign funds (persisted in PostgreSQL)
+                Log a simulated donor contribution to campaign funds
               </p>
             </div>
           </div>
@@ -206,7 +196,7 @@ export function RecordDonationModal({
           </div>
 
           <p className="rounded-xl bg-[#F6F7F9] p-3 text-xs text-slate-600 leading-relaxed ring-1 ring-inset ring-slate-900/[0.05]">
-            Notice: In this milestone, all donations are simulated demonstration records. Funds received by the selected campaign will be automatically updated in PostgreSQL.
+            Demo donation. No payment will be processed. Campaign totals update automatically for demonstration tracking.
           </p>
 
           <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">

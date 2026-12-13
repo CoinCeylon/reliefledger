@@ -13,13 +13,15 @@
     "test:preview": "MIDNIGHT_NETWORK=preview yarn test",
     "new-wallet:preview": "MIDNIGHT_NETWORK=preview vite-node scripts/new-testnet-wallet.ts",
     "deploy:preview": "MIDNIGHT_NETWORK=preview vite-node scripts/deploy.ts",
+    "deploy:v2:preview": "MIDNIGHT_NETWORK=preview vite-node scripts/deploy-v2.ts",
     "proof:up": "docker compose up -d --wait proof-server",
     "proof:down": "docker compose stop proof-server",
     "env:up": "docker compose up -d --wait",
     "env:down": "docker compose down",
     "wait:dust": "vite-node scripts/wait-for-dust.ts",
     "validate": "yarn env:up && yarn wait:dust && yarn test:local; status=$?; yarn env:down; exit $status",
-    "serve:preview": "MIDNIGHT_NETWORK=preview vite-node src/service/server.ts"
+    "serve:preview": "MIDNIGHT_NETWORK=preview vite-node src/service/server.ts",
+    "serve:v2:preview": "MIDNIGHT_NETWORK=preview vite-node src/service/server-v2.ts"
   },
   "dependencies": {
     "@midnightntwrk/midnight-js-contracts": "6.0.0",

@@ -172,6 +172,7 @@ export async function updateCampaign(
     distributionProgress: number;
     isPublished: boolean;
     imageUrl: string | null;
+    midnightPolicyId: string | null;
   }>
 ): Promise<{ error: string | null }> {
   if (!isSupabaseConfigured || !supabase) {
@@ -198,6 +199,7 @@ export async function updateCampaign(
     if (updates.distributionProgress !== undefined) payload.distribution_progress = updates.distributionProgress;
     if (updates.isPublished !== undefined) payload.is_published = updates.isPublished;
     if (updates.imageUrl !== undefined) payload.image_url = updates.imageUrl;
+    if (updates.midnightPolicyId !== undefined) payload.midnight_policy_id = updates.midnightPolicyId;
 
     const { data: updatedRows, error } = await supabase
       .from('campaigns')
