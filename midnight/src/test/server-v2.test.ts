@@ -95,6 +95,8 @@ describe('Midnight v2 HTTP service handler', () => {
       network: 'preview',
       contractAddress: CONTRACT_ADDR,
       contractVersion: 'v2',
+      blockchainReady: true,
+      status: 'ready',
     });
 
     const sRes = mockRes();
@@ -305,5 +307,80 @@ describe('Midnight v2 HTTP service handler', () => {
       unclaimedRes.res,
     );
     expect(unclaimedRes.status).toBe(409);
+  });
+
+  it('separates HTTP liveness from blockchain readiness and supports entitlement preview/ack while syncing', async () => {
+    let ready = false;
+    const { handler, inserted } = makeDeps({
+      getBlockchainStatus: () => ({
+        ready,
+        status: ready ? 'ready' : 'syncing',
+        lastError: ready ? null : 'Syncing dust state',
+      }),
+      rest: {
+        serviceGetCampaign: vi.fn().mockResolvedValue({ id: CAMPAIGN_A, organization_id: ORG_ID, is_published: true }),
+        userIsOrgMember: vi.fn().mockResolvedValue(true),
+        serviceInsert: vi.fn().mockImplementation(async (_t, row) => ({ id: 'id-1', ...row })),
+        servicePatch: vi.fn(),
+        getEntitlementPreviewByCommitment: vi.fn().mockResolvedValue({
+          campaignId: CAMPAIGN_A,
+          campaignName: 'Test Campaign',
+          organizationName: 'Test Org',
+          commitmentId: 'c1',
+          registrationStatus: 'registered',
+          claimStatus: 'fulfilled',
+          distributionId: 'dist-1',
+          entitlementId: 'ent-1',
+          entitlementStatus: 'handoff_recorded',
+          packageName: 'Emergency Food Package',
+          items: [{ itemName: 'Wheat flour', unit: 'kg', quantity: 5 }],
+          handoff: { distributionId: 'dist-1', description: 'Wheat flour', quantity: 5, distributionDate: '2026-12-14', items: [] },
+          acknowledgement: null,
+        }),
+        submitBeneficiaryAcknowledgement: vi.fn().mockResolvedValue({ ok: true, idempotent: false, acknowledgement: { id: 'ack-1' } }),
+      },
+    });
+
+    // 1. /health returns 200 with blockchainReady: false while syncing
+    const h1 = mockRes();
+    await handler(mockReq('GET', '/health'), h1.res);
+    expect(h1.status).toBe(200);
+    expect(h1.json.ok).toBe(true);
+    expect(h1.json.blockchainReady).toBe(false);
+    expect(h1.json.status).toBe('syncing');
+
+    // 2. /register and /claim return 503 without inserting orphaned DB rows
+    const reg503 = mockRes();
+    await handler(mockReq('POST', '/register', { campaignId: CAMPAIGN_A }, { authorization: 'Bearer jwt' }), reg503.res);
+    expect(reg503.status).toBe(503);
+    expect(inserted.length).toBe(0);
+
+    const claim503 = mockRes();
+    await handler(mockReq('POST', '/claim', { campaignId: CAMPAIGN_A, claimCode: 'a'.repeat(64) }), claim503.res);
+    expect(claim503.status).toBe(503);
+
+    // 3. Non-blockchain /entitlement/preview and /entitlement/acknowledge work while syncing
+    const prevRes = mockRes();
+    await handler(mockReq('POST', '/entitlement/preview', { campaignId: CAMPAIGN_A, claimCode: 'a'.repeat(64) }), prevRes.res);
+    expect(prevRes.status).toBe(200);
+    expect(prevRes.json.packageName).toBe('Emergency Food Package');
+
+    const ackRes = mockRes();
+    await handler(
+      mockReq('POST', '/entitlement/acknowledge', {
+        campaignId: CAMPAIGN_A,
+        claimCode: 'a'.repeat(64),
+        outcome: 'acknowledged',
+        receivedItems: [],
+      }),
+      ackRes.res,
+    );
+    expect(ackRes.status).toBe(201);
+
+    // 4. Recovery when blockchainReady flips to true
+    ready = true;
+    const h2 = mockRes();
+    await handler(mockReq('GET', '/health'), h2.res);
+    expect(h2.json.blockchainReady).toBe(true);
   });
 });

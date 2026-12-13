@@ -39,6 +39,12 @@ export interface V2ServiceDeps {
   authRateLimitMax?: number;
   rateLimitWindowMs?: number;
   trustProxy?: boolean;
+  getBlockchainStatus?: () => {
+    ready: boolean;
+    status: string;
+    attempt?: number;
+    lastError?: string | null;
+  };
 }
 
 export const campaignHash = (uuid: string): Uint8Array =>
@@ -126,6 +132,13 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
     const jwt = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
     if (!jwt) return sendJson(res, 401, { error: 'Sign in first.' });
 
+    const chain = deps.getBlockchainStatus?.() ?? { ready: true, status: 'ready' };
+    if (!chain.ready) {
+      return sendJson(res, 503, {
+        error: `Midnight blockchain runtime is not ready (${chain.status}). Retry shortly.`,
+      });
+    }
+
     const body = await readJsonBody(req);
     const campaignId = body.campaignId;
     const label = body.label;
@@ -200,6 +213,13 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
 
   async function handleClaim(req: http.IncomingMessage, res: http.ServerResponse) {
     if (isRateLimited('claim', req)) return sendJson(res, 429, { error: 'Too many attempts. Wait a minute.' });
+
+    const chain = deps.getBlockchainStatus?.() ?? { ready: true, status: 'ready' };
+    if (!chain.ready) {
+      return sendJson(res, 503, {
+        error: `Midnight blockchain runtime is not ready (${chain.status}). Retry shortly.`,
+      });
+    }
 
     const body = await readJsonBody(req);
     const campaignId = body.campaignId;
@@ -422,22 +442,31 @@ export function createV2ServiceHandler(deps: V2ServiceDeps) {
     try {
       const path = new URL(req.url ?? '/', 'http://localhost').pathname;
       if (req.method === 'GET' && path === '/health') {
+        const chain = deps.getBlockchainStatus?.() ?? { ready: true, status: 'ready' };
         return sendJson(res, 200, {
           ok: true,
           network: deps.network,
           contractAddress: deps.contractAddress,
           contractVersion: 'v2',
+          blockchainReady: chain.ready,
+          status: chain.status,
+          ...(chain.lastError ? { lastError: chain.lastError } : {}),
         });
       }
       if (req.method === 'GET' && path === '/stats') {
-        const counts = await deps.readCounts();
-        return sendJson(res, 200, {
-          network: deps.network,
-          contractAddress: deps.contractAddress,
-          contractVersion: 'v2',
-          ...counts,
-          checkedAt: new Date().toISOString(),
-        });
+        try {
+          const counts = await deps.readCounts();
+          return sendJson(res, 200, {
+            network: deps.network,
+            contractAddress: deps.contractAddress,
+            contractVersion: 'v2',
+            ...counts,
+            checkedAt: new Date().toISOString(),
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Indexer unavailable.';
+          return sendJson(res, 503, { error: sanitizeErrorMessage(msg) });
+        }
       }
       if (req.method === 'POST' && path === '/register') return await handleRegister(req, res);
       if (req.method === 'POST' && path === '/claim') return await handleClaim(req, res);

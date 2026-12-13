@@ -74,16 +74,21 @@ const envConfig: EnvironmentConfiguration = {
   faucet: config.faucet,
   proofServer: config.proofServer,
 };
-const wallet = await buildWallet(logger, envConfig, resolveSecret(network));
-await wallet.start(false);
-await syncWallet(logger, wallet.wallet, 60 * 60_000);
-await waitForFunds(wallet.wallet, envConfig, false, wallet.unshieldedKeystore);
-const providers = buildProviders(wallet, zkConfigPathV2, config);
-const scopedPrivateState = providers.privateStateProvider.forContract(contractAddress as any);
-if ((await scopedPrivateState.get(PRIVATE_STATE_ID)) == null) {
-  await scopedPrivateState.set(PRIVATE_STATE_ID, {});
-}
-logger.info(`Midnight v2 service ready. Contract ${contractAddress} on '${network}'.`);
+
+let activeWallet: Awaited<ReturnType<typeof buildWallet>> | null = null;
+let providers: ReturnType<typeof buildProviders> | null = null;
+let initInFlight: Promise<void> | null = null;
+const chainState: {
+  ready: boolean;
+  status: string;
+  attempt: number;
+  lastError: string | null;
+} = {
+  ready: false,
+  status: 'initializing',
+  attempt: 0,
+  lastError: null,
+};
 
 const ngo = compiledEligibilityV2({ organizerSecret });
 
@@ -96,6 +101,9 @@ function serial<T>(job: () => Promise<T>): Promise<T> {
 
 let countsCache: { at: number; value: { registered: number; claims: number } } | null = null;
 async function readCountsFresh() {
+  if (!providers) {
+    throw new Error('Midnight providers are still initializing.');
+  }
   const read = await providers.publicDataProvider.queryContractState(contractAddress as any);
   if (!read) throw new Error('Contract state not found on the indexer.');
   const state = ledger(read.contractState.deserialize({ v9: ContractState } as any).data) as any;
@@ -107,6 +115,91 @@ async function readCounts() {
   countsCache = { at: Date.now(), value };
   return value;
 }
+
+async function initializeMidnightWithRetry(): Promise<void> {
+  if (initInFlight) return initInFlight;
+  initInFlight = (async () => {
+    const MAX_ATTEMPTS = 6;
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      chainState.attempt = attempt;
+      chainState.ready = false;
+      chainState.status = attempt === 1 ? 'syncing' : 'reconnecting';
+      try {
+        if (activeWallet) {
+          await (activeWallet as any).wallet?.stop?.().catch(() => undefined);
+          activeWallet = null;
+        }
+        providers = null;
+        const w = await buildWallet(logger, envConfig, resolveSecret(network));
+        activeWallet = w;
+        await w.start(false);
+        await syncWallet(logger, w.wallet, 60 * 60_000);
+        await waitForFunds(w.wallet, envConfig, false, w.unshieldedKeystore);
+        const nextProviders = buildProviders(w, zkConfigPathV2, config);
+        const scopedPrivateState = nextProviders.privateStateProvider.forContract(contractAddress as any);
+        if ((await scopedPrivateState.get(PRIVATE_STATE_ID)) == null) {
+          await scopedPrivateState.set(PRIVATE_STATE_ID, {});
+        }
+        providers = nextProviders;
+        chainState.ready = true;
+        chainState.status = 'ready';
+        chainState.lastError = null;
+        logger.info(`Midnight v2 runtime ready. Contract ${contractAddress} on '${network}'.`);
+        return;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        chainState.ready = false;
+        chainState.lastError = msg.slice(0, 240);
+        logger.warn(`Midnight init attempt ${attempt}/${MAX_ATTEMPTS} failed: ${chainState.lastError}`);
+        if (attempt < MAX_ATTEMPTS) {
+          const delayMs = Math.min(60_000, 5_000 * Math.pow(2, attempt - 1));
+          chainState.status = 'reconnecting';
+          await new Promise((r) => setTimeout(r, delayMs));
+        } else {
+          chainState.status = 'error';
+        }
+      }
+    }
+  })().finally(() => {
+    initInFlight = null;
+  });
+  return initInFlight;
+}
+
+function isTransientRpcDisconnect(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /disconnected from wss:\/\/|Unable to initialize the API|1000:: Normal Closure|WebSocket/i.test(msg);
+}
+
+process.on('unhandledRejection', (reason) => {
+  if (isTransientRpcDisconnect(reason)) {
+    const msg = reason instanceof Error ? reason.message : String(reason);
+    logger.warn(`Transient Midnight WS disconnect intercepted: ${msg.slice(0, 200)}`);
+    chainState.ready = false;
+    chainState.status = 'reconnecting';
+    chainState.lastError = msg.slice(0, 240);
+    if (!initInFlight) {
+      void initializeMidnightWithRetry();
+    }
+    return;
+  }
+  logger.error({ reason }, 'Unhandled rejection in Midnight v2 service');
+});
+
+process.on('uncaughtException', (err) => {
+  if (isTransientRpcDisconnect(err)) {
+    logger.warn(`Transient Midnight WS exception intercepted: ${err.message.slice(0, 200)}`);
+    chainState.ready = false;
+    chainState.status = 'reconnecting';
+    chainState.lastError = err.message.slice(0, 240);
+    if (!initInFlight) {
+      void initializeMidnightWithRetry();
+    }
+    return;
+  }
+  logger.error(err, 'Fatal uncaught exception in Midnight v2 service');
+  process.exit(1);
+});
 
 const txIdOf = (r: any): string => String(r?.public?.txId ?? r?.txId ?? '');
 
@@ -374,10 +467,15 @@ const handler = createV2ServiceHandler({
   },
   computeCommitmentHex: (secret, campaignIdBytes) =>
     toHex(pureCircuits.commitmentOf(secret, campaignIdBytes) as Uint8Array),
+  getBlockchainStatus: () => ({ ...chainState }),
   submitRegister: async (secret, campaignIdBytes) => {
+    if (!providers || !chainState.ready) {
+      throw new Error('Midnight blockchain runtime is not ready.');
+    }
+    const activeProviders = providers;
     const commitment = pureCircuits.commitmentOf(secret, campaignIdBytes);
     const result = await serial(() =>
-      submitCallTx(providers, {
+      submitCallTx(activeProviders, {
         compiledContract: ngo,
         contractAddress,
         privateStateId: PRIVATE_STATE_ID,
@@ -389,9 +487,13 @@ const handler = createV2ServiceHandler({
     return txIdOf(result);
   },
   submitClaim: async (secret, campaignIdBytes) => {
+    if (!providers || !chainState.ready) {
+      throw new Error('Midnight blockchain runtime is not ready.');
+    }
+    const activeProviders = providers;
     const beneficiary = compiledEligibilityV2({ beneficiarySecret: secret, campaignIdBytes });
     const result = await serial(() =>
-      submitCallTx(providers, {
+      submitCallTx(activeProviders, {
         compiledContract: beneficiary,
         contractAddress,
         privateStateId: PRIVATE_STATE_ID,
@@ -417,4 +519,7 @@ const handler = createV2ServiceHandler({
 });
 
 const server = http.createServer(handler);
-server.listen(PORT, () => logger.info(`Midnight v2 service on http://localhost:${PORT}`));
+server.listen(PORT, () => {
+  logger.info(`Midnight v2 HTTP service listening on http://127.0.0.1:${PORT} (initializing Midnight runtime in background)`);
+  void initializeMidnightWithRetry();
+});

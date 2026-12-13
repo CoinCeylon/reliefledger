@@ -60,7 +60,8 @@ try {
   if ($res.ok -eq $true) { $backendHealthy = $true }
 } catch {}
 
-if (-not $backendHealthy) {
+$existingServer = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'server-v2\.ts' }
+if (-not $backendHealthy -and -not $existingServer) {
   $backendOut = Join-Path $logDir "backend.out.log"
   $backendErr = Join-Path $logDir "backend.err.log"
   $envPrefix = "`$env:MIDNIGHT_NETWORK='preview';"
@@ -82,7 +83,8 @@ if (-not $backendHealthy) {
     } catch {}
     Start-Sleep -Seconds 1
   }
-  if (-not $backendHealthy) {
+  $existingServer = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'server-v2\.ts' }
+if (-not $backendHealthy -and -not $existingServer) {
     throw "Midnight v2 backend failed to start. Check $backendErr"
   }
 }
